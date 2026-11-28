@@ -9,6 +9,7 @@ import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_qr_animales.dart';
 import 'pantalla_evaluar_animal.dart';
 import 'pantalla_zona_habitual.dart';
+import 'pantalla_registro_avistamiento.dart';
 
 //openrouter
 import 'package:flutter_map/flutter_map.dart';
@@ -195,6 +196,39 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
+  }
+
+  Future<void> _reportarAvistamiento() async {
+    final perfil = widget.perfil;
+
+    if (perfil == null || !perfil.activo || animal.esDemostracion) {
+      _mostrarAvisoPendiente(
+        context,
+        'Reporte de avistamiento',
+        'Solo los usuarios activos pueden reportar '
+            'avistamientos de animales registrados.',
+      );
+      return;
+    }
+
+    final guardado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaRegistroAvistamiento(
+          perfil: perfil,
+          idAnimalInicial: animal.id,
+        ),
+      ),
+    );
+
+    if (!mounted || guardado != true) return;
+
+    await _recargar();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Avistamiento y fotografía guardados.')),
+    );
   }
 
   Future<void> _evaluar(TipoEvaluacionAnimal tipo) async {
@@ -388,13 +422,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
                             const SizedBox(height: 16),
                             FilledButton.icon(
                               key: const ValueKey('reportar_desde_ficha'),
-                              onPressed: () => _mostrarAvisoPendiente(
-                                context,
-                                'Reporte de avistamiento',
-                                'El formulario para reportar un avistamiento de '
-                                    '${textoAnimalVisible(animal.nombre)} está pendiente '
-                                    'de integración. Esta acción todavía no envía reportes.',
-                              ),
+                              onPressed: _reportarAvistamiento,
                               style: FilledButton.styleFrom(
                                 backgroundColor: ColoresAnimalesPatitas.naranja,
                                 foregroundColor: Colors.white,

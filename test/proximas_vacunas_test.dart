@@ -73,96 +73,93 @@ void main() {
 
   tearDown(ServicioAnimales.restaurarProveedor);
 
-  test(
-    'V02: Clasifica vacunas de hoy, próximas y atrasadas por fecha de calendario e ignora vacunas sin próxima dosis',
-    () {
-      final animales = [
-        _crearAnimalConVacunas(
-          id: 'can-1',
-          nombre: 'Chocolate',
-          especie: 'Perro',
-          vacunaciones: [
-            // 1. Aplicada con próxima dosis HOY
-            {
-              'id_vacunacion': 'vac-hoy',
-              'nombre': 'Antirrábica',
-              'fecha_aplicacion': '2025-06-15',
-              'proxima_dosis': '2026-06-15',
-              'observaciones': 'Refuerzo anual',
-            },
-            // 2. Aplicada sin próxima dosis (NO debe incluirse)
-            {
-              'id_vacunacion': 'vac-sin-proxima',
-              'nombre': 'Desparasitación',
-              'fecha_aplicacion': '2026-01-10',
-              'proxima_dosis': null,
-              'observaciones': 'Dosis única',
-            },
-            // 3. Programada sin fecha de aplicación para el futuro (PRÓXIMA)
-            {
-              'id_vacunacion': 'vac-futura',
-              'nombre': 'Quíntuple canina',
-              'fecha_aplicacion': null,
-              'proxima_dosis': '2026-06-20',
-              'observaciones': 'Primera campaña',
-            },
-          ],
-        ),
-        _crearAnimalConVacunas(
-          id: 'fel-1',
-          nombre: 'Michi',
-          especie: 'Gato',
-          zonaHabitual: '',
-          vacunaciones: [
-            // 4. Programada atrasada (ATRASADA)
-            {
-              'id_vacunacion': 'vac-atrasada',
-              'nombre': 'Triple felina',
-              'fecha_aplicacion': null,
-              'proxima_dosis': '2026-06-10',
-              'observaciones': 'Pendiente de campaña',
-            },
-          ],
-        ),
-        // 5. Animal rechazado administrativamente (NO debe incluirse)
-        _crearAnimalConVacunas(
-          id: 'rechazado-1',
-          nombre: 'Descartado',
-          especie: 'Perro',
-          revisionAdministrativa: 'rechazada',
-          vacunaciones: [
-            {
-              'id_vacunacion': 'vac-rechazada',
-              'nombre': 'Antirrábica',
-              'fecha_aplicacion': null,
-              'proxima_dosis': '2026-06-15',
-            },
-          ],
-        ),
-      ];
+  test('V02: Clasifica vacunas de hoy, próximas y atrasadas por fecha de calendario e ignora vacunas sin próxima dosis', () {
+    final animales = [
+      _crearAnimalConVacunas(
+        id: 'can-1',
+        nombre: 'Chocolate',
+        especie: 'Perro',
+        vacunaciones: [
+          // 1. Aplicada con próxima dosis HOY
+          {
+            'id_vacunacion': 'vac-hoy',
+            'nombre': 'Antirrábica',
+            'fecha_aplicacion': '2025-06-15',
+            'proxima_dosis': '2026-06-15',
+            'observaciones': 'Refuerzo anual',
+          },
+          // 2. Aplicada sin próxima dosis (NO debe incluirse)
+          {
+            'id_vacunacion': 'vac-sin-proxima',
+            'nombre': 'Desparasitación',
+            'fecha_aplicacion': '2026-01-10',
+            'proxima_dosis': null,
+            'observaciones': 'Dosis única',
+          },
+          // 3. Programada sin fecha de aplicación para el futuro (PRÓXIMA)
+          {
+            'id_vacunacion': 'vac-futura',
+            'nombre': 'Quíntuple canina',
+            'fecha_aplicacion': null,
+            'proxima_dosis': '2026-06-20',
+            'observaciones': 'Primera campaña',
+          },
+        ],
+      ),
+      _crearAnimalConVacunas(
+        id: 'fel-1',
+        nombre: 'Michi',
+        especie: 'Gato',
+        zonaHabitual: '',
+        vacunaciones: [
+          // 4. Programada atrasada (ATRASADA)
+          {
+            'id_vacunacion': 'vac-atrasada',
+            'nombre': 'Triple felina',
+            'fecha_aplicacion': null,
+            'proxima_dosis': '2026-06-10',
+            'observaciones': 'Pendiente de campaña',
+          },
+        ],
+      ),
+      // 5. Animal rechazado administrativamente (NO debe incluirse)
+      _crearAnimalConVacunas(
+        id: 'rechazado-1',
+        nombre: 'Descartado',
+        especie: 'Perro',
+        revisionAdministrativa: 'rechazada',
+        vacunaciones: [
+          {
+            'id_vacunacion': 'vac-rechazada',
+            'nombre': 'Antirrábica',
+            'fecha_aplicacion': null,
+            'proxima_dosis': '2026-06-15',
+          },
+        ],
+      ),
+    ];
 
-      final dosis = DosisVacunaPendiente.extraerDeAnimales(
-        animales,
-        fechaReferencia: _fechaFijaPrueba,
-      );
+    final dosis = DosisVacunaPendiente.extraerDeAnimales(
+      animales,
+      fechaReferencia: _fechaFijaPrueba,
+    );
 
-      // Deben existir exactamente 3 dosis pendientes (2 de Chocolate y 1 de Michi)
-      expect(dosis.length, 3);
+    // Deben existir exactamente 3 dosis pendientes (2 de Chocolate y 1 de Michi)
+    expect(dosis.length, 3);
 
-      // Ordenadas por fecha programada ascendente: atrasada (10) -> hoy (15) -> próxima (20)
-      expect(dosis[0].vacunacion.id, 'vac-atrasada');
-      expect(dosis[0].estado, EstadoProximaVacuna.atrasada);
-      expect(dosis[0].vacunacion.esProgramada, isTrue);
+    // Ordenadas por fecha programada ascendente: atrasada (10) -> hoy (15) -> próxima (20)
+    expect(dosis[0].vacunacion.id, 'vac-atrasada');
+    expect(dosis[0].estado, EstadoProximaVacuna.atrasada);
+    expect(dosis[0].vacunacion.esProgramada, isTrue);
 
-      expect(dosis[1].vacunacion.id, 'vac-hoy');
-      expect(dosis[1].estado, EstadoProximaVacuna.hoy);
-      expect(dosis[1].vacunacion.esAplicada, isTrue);
+    expect(dosis[1].vacunacion.id, 'vac-hoy');
+    expect(dosis[1].estado, EstadoProximaVacuna.hoy);
+    expect(dosis[1].vacunacion.esAplicada, isTrue);
 
-      expect(dosis[2].vacunacion.id, 'vac-futura');
-      expect(dosis[2].estado, EstadoProximaVacuna.proxima);
-      expect(dosis[2].vacunacion.esProgramada, isTrue);
-    },
-  );
+    expect(dosis[2].vacunacion.id, 'vac-futura');
+    expect(dosis[2].estado, EstadoProximaVacuna.proxima);
+    expect(dosis[2].vacunacion.esProgramada, isTrue);
+  });
 
   testWidgets(
     'V02: Muestra contadores exactos, múltiples vacunas por animal, búsqueda, filtros y estado vacío',
@@ -254,7 +251,9 @@ void main() {
       expect(find.text('Vacuna - Parvovirus'), findsNothing);
 
       // Verifica filtro por categoría: Atrasadas
-      await tester.tap(find.byKey(const ValueKey('indicador_vacunas_atrasadas')));
+      await tester.tap(
+        find.byKey(const ValueKey('indicador_vacunas_atrasadas')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('tarjeta_proxima_vacuna_fel-1_v4')),
@@ -266,11 +265,15 @@ void main() {
       );
 
       // Volver a Todas
-      await tester.tap(find.byKey(const ValueKey('filtro_estado_vacuna_todas')));
+      await tester.tap(
+        find.byKey(const ValueKey('filtro_estado_vacuna_todas')),
+      );
       await tester.pumpAndSettle();
 
       // Filtro por especie: Gatos
-      await tester.tap(find.byKey(const ValueKey('filtro_especie_vacuna_Gato')));
+      await tester.tap(
+        find.byKey(const ValueKey('filtro_especie_vacuna_Gato')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Vacuna - Triple felina'), findsOneWidget);
       expect(find.text('Vacuna - Antirrábica'), findsNothing);
@@ -299,9 +302,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text(
-          'No se encontraron vacunas con los filtros seleccionados.',
-        ),
+        find.text('No se encontraron vacunas con los filtros seleccionados.'),
         findsOneWidget,
       );
     },
@@ -378,7 +379,7 @@ void main() {
   );
 
   testWidgets(
-    'V02: El inicio de personal autorizado muestra el contador real y abre Próximas vacunas; bloquea roles sin permiso sanitario',
+    'V02: Personal autorizado y administrador pueden consultar próximas vacunas; usuario general tiene acceso restringido',
     (WidgetTester tester) async {
       proveedor.animales = [
         _crearAnimalConVacunas(
@@ -475,11 +476,20 @@ void main() {
           home: PantallaProximasVacunas(perfil: _perfilAdministrador),
         ),
       );
+
       await tester.pumpAndSettle();
+
+      // El administrador tiene acceso de consulta.
       expect(
         find.byKey(const ValueKey('proximas_vacunas_no_autorizado')),
-        findsOneWidget,
+        findsNothing,
       );
+
+      expect(find.byType(PantallaProximasVacunas), findsOneWidget);
+
+      expect(find.textContaining('Vacuna - Antirr'), findsOneWidget);
+
+      expect(find.textContaining('Vacuna - Qu'), findsOneWidget);
     },
   );
 }

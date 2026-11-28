@@ -153,7 +153,7 @@ void main() {
     },
   );
 
-  testWidgets('Acción de reporte informa que está pendiente y permite cerrar', (
+  testWidgets('No permite reportar avistamientos de animales de demostración', (
     tester,
   ) async {
     final animal = AnimalModelo.obtenerAnimalesDeMuestra().first;
@@ -164,8 +164,7 @@ void main() {
     await tester.tap(boton);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.textContaining('pendiente de integración'), findsWidgets);
-    expect(find.textContaining('Chocolate está pendiente'), findsOneWidget);
+    expect(find.textContaining('animales registrados'), findsOneWidget);
     await tester.tap(find.text('Entendido'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);

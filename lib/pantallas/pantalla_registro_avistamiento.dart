@@ -13,13 +13,15 @@ import '../tema/tema_patitas.dart';
 class PantallaRegistroAvistamiento extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final AvistamientoModelo? avistamientoPendiente;
+  final String? idAnimalInicial;
   final Future<Uint8List?> Function(ImageSource origen)? seleccionarFotografia;
   const PantallaRegistroAvistamiento({
     super.key,
     required this.perfil,
     this.seleccionarFotografia,
     this.avistamientoPendiente,
-  });
+    this.idAnimalInicial,
+  }) : assert(avistamientoPendiente == null || idAnimalInicial == null);
   @override
   State<PantallaRegistroAvistamiento> createState() =>
       _EstadoRegistroAvistamiento();
@@ -39,6 +41,8 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
   SolicitudAvistamiento? _solicitud;
   bool get _bloqueado => _ocupado || _solicitud != null;
   bool get _datosFijos => _bloqueado || widget.avistamientoPendiente != null;
+
+  bool get _animalFijo => _datosFijos || widget.idAnimalInicial != null;
 
   @override
   void initState() {
@@ -69,21 +73,31 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
       _cargando = true;
       _error = null;
     });
+
     try {
       final lista = await ServicioAnimales.proveedor.listar();
+
       if (mounted) {
-        setState(
-          () => _animales = lista
-              .where((animal) => !animal.esDemostracion)
-              .toList(),
-        );
+        setState(() {
+          _animales = lista.where((animal) => !animal.esDemostracion).toList();
+
+          final idInicial = widget.idAnimalInicial;
+
+          if (idInicial != null) {
+            final existe = _animales.any((animal) => animal.id == idInicial);
+
+            _idAnimal = existe ? idInicial : null;
+          }
+        });
       }
     } catch (error) {
       if (mounted) {
         setState(() => _error = ServicioAnimales.mensajeError(error));
       }
     } finally {
-      if (mounted) setState(() => _cargando = false);
+      if (mounted) {
+        setState(() => _cargando = false);
+      }
     }
   }
 
@@ -324,7 +338,15 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
                 Text(
                   'Completar foto de ${widget.avistamientoPendiente!.nombreAnimal}. Los datos del reporte guardado se conservan.',
                 )
-              else
+              else if (widget.idAnimalInicial != null && _idAnimal == null) ...[
+                const Text(
+                  'El animal seleccionado ya no está disponible para reportar.',
+                ),
+                TextButton(
+                  onPressed: _cargarAnimales,
+                  child: const Text('Reintentar catálogo'),
+                ),
+              ] else
                 DropdownButtonFormField<String>(
                   key: const Key('avistamiento_animal'),
                   initialValue: _idAnimal,
@@ -343,7 +365,7 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
                         ),
                       )
                       .toList(),
-                  onChanged: _datosFijos
+                  onChanged: _animalFijo
                       ? null
                       : (valor) => setState(() => _idAnimal = valor),
                 ),
@@ -439,7 +461,12 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
                 ),
               FilledButton(
                 key: const Key('avistamiento_guardar'),
-                onPressed: _ocupado || _cargando ? null : _guardar,
+                onPressed:
+                    _ocupado ||
+                        _cargando ||
+                        (widget.idAnimalInicial != null && _idAnimal == null)
+                    ? null
+                    : _guardar,
                 child: Text(
                   _ocupado
                       ? 'Procesando…'
