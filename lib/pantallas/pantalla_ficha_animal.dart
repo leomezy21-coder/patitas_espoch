@@ -50,6 +50,8 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
   //openrouter
   bool _probandoRuta = false;
   AvistamientoModelo? _ultimoAvistamientoReporte;
+  bool _cargandoUltimoAvistamiento = false;
+  bool _errorUltimoAvistamiento = false;
 
   //fin del open router
   @override
@@ -58,13 +60,18 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     if (widget.perfil != null && !animal.esDemostracion) {
       if (widget.recargarAlIniciar) {
         _recargar();
+      } else {
+        _cargarUltimoAvistamiento();
       }
-      _cargarUltimoAvistamiento();
     }
   }
   //openrouter
 
   Future<void> _cargarUltimoAvistamiento() async {
+    setState(() {
+      _cargandoUltimoAvistamiento = true;
+      _errorUltimoAvistamiento = false;
+    });
     try {
       final reportes = await ServicioAvistamientos.proveedor.listar(
         idAnimal: animal.id,
@@ -77,7 +84,9 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
             : null;
       });
     } catch (_) {
-      // Si la consulta auxiliar de avistamientos falla, la ficha principal se conserva.
+      if (mounted) setState(() => _errorUltimoAvistamiento = true);
+    } finally {
+      if (mounted) setState(() => _cargandoUltimoAvistamiento = false);
     }
   }
 
@@ -188,7 +197,8 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     });
     try {
       final actual = await ServicioAnimales.proveedor.obtener(animal.id);
-      if (mounted) setState(() => animal = actual);
+      if (!mounted) return;
+      setState(() => animal = actual);
       await _cargarUltimoAvistamiento();
     } catch (error) {
       if (mounted) {
@@ -440,6 +450,82 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
                               _construirAccionesSuperioresFicha(),
                             ],
                             const SizedBox(height: 16),
+                            _construirAvisoMapa(),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              key: const ValueKey('reportar_desde_ficha'),
+                              onPressed: _reportarAvistamiento,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: ColoresAnimalesPatitas.naranja,
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(48, 50),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 12,
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.add_location_alt_outlined,
+                                size: 20,
+                              ),
+                              label: const Text(
+                                'Reportar avistamiento',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              key: const ValueKey(
+                                'trazar_ruta_ultimo_avistamiento',
+                              ),
+                              onPressed: _rutaDisponible && !_probandoRuta
+                                  ? _trazarRutaUltimoAvistamiento
+                                  : null,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: ColoresAnimalesPatitas.verde,
+                                backgroundColor: Colors.white,
+                                minimumSize: const Size(48, 50),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 12,
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                side: const BorderSide(
+                                  color: ColoresAnimalesPatitas.verde,
+                                  width: 1.5,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              icon: _probandoRuta
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.directions_walk_rounded,
+                                      size: 20,
+                                    ),
+                              label: const Text(
+                                'Cómo llegar',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
                             _TarjetaInformacionAnimal(
                               titulo: 'Datos básicos',
                               icono: Icons.info_outline,
@@ -478,84 +564,6 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
                               perfil: widget.perfil,
                             ),
                             const SizedBox(height: 14),
-                            _construirAvisoMapa(),
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
-                              key: const ValueKey('reportar_desde_ficha'),
-                              onPressed: _reportarAvistamiento,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: ColoresAnimalesPatitas.naranja,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(48, 50),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.add_location_alt_outlined,
-                                size: 20,
-                              ),
-                              label: const Text(
-                                'Reportar avistamiento',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              key: const ValueKey(
-                                'trazar_ruta_ultimo_avistamiento',
-                              ),
-                              //openrouter
-                              onPressed: _probandoRuta
-                                  ? null
-                                  : _trazarRutaUltimoAvistamiento,
-                              //fin del openrouter
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: ColoresAnimalesPatitas.verde,
-                                backgroundColor: Colors.white,
-                                minimumSize: const Size(48, 50),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                                side: const BorderSide(
-                                  color: ColoresAnimalesPatitas.verde,
-                                  width: 1.5,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                              ),
-                              icon: _probandoRuta
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.directions_walk_rounded,
-                                      size: 20,
-                                    ),
-                              label: const Text(
-                                'Trazar ruta al último avistamiento',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
                             TextButton.icon(
                               key: const ValueKey(
                                 'volver_catalogo_desde_ficha',
@@ -1032,14 +1040,31 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     );
   }
 
+  bool get _rutaDisponible =>
+      !_cargandoUltimoAvistamiento &&
+      !_errorUltimoAvistamiento &&
+      widget.perfil?.activo == true &&
+      !animal.esDemostracion &&
+      _ultimoAvistamientoReporte?.tieneCoordenadasValidas == true;
+
   Widget _construirAvisoMapa() {
     final reporte = _ultimoAvistamientoReporte;
     final detalles = <String>[];
 
-    if (reporte != null) {
+    if (_cargandoUltimoAvistamiento) {
+      detalles.add('Consultando el último avistamiento…');
+    } else if (_errorUltimoAvistamiento) {
+      detalles.add(
+        'No se pudo consultar la ubicación. Pulsa actualizar para reintentar.',
+      );
+    } else if (reporte != null) {
       detalles.add('Fecha reportada: ${reporte.fechaVisible}');
       if (reporte.tieneCoordenadasValidas) {
         detalles.add('Coordenadas: ${reporte.coordenadas}');
+      } else {
+        detalles.add(
+          'Este avistamiento no tiene coordenadas para trazar una ruta.',
+        );
       }
       if (reporte.zonaDetectada != null &&
           reporte.zonaDetectada!.trim().isNotEmpty) {
@@ -1052,6 +1077,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
       detalles.add(
         'Último registro: ${textoAnimalVisible(animal.ultimoAvistamiento)}',
       );
+      detalles.add('No hay coordenadas disponibles para trazar una ruta.');
       if (animal.zonaHabitual.trim().isNotEmpty) {
         detalles.add(
           'Zona habitual: ${textoAnimalVisible(animal.zonaHabitual)}',

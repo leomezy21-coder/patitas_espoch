@@ -1435,7 +1435,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Personal autorizado',
+            'Gestión del campus',
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w900,
