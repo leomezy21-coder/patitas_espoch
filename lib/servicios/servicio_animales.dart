@@ -46,6 +46,7 @@ abstract class ProveedorAnimales {
   Future<AnimalModelo> obtener(String id);
   Future<String> registrar(SolicitudRegistroAnimal solicitud);
   Future<void> revisar(String id, String resultado, String observacion);
+  Future<AnimalModelo> archivar(String id);
   Future<void> validarComportamiento(
     String id,
     String estado,
@@ -183,6 +184,15 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
       'p_resultado': resultado,
       'p_observacion': observacion,
     });
+  }
+
+  @override
+  Future<AnimalModelo> archivar(String id) async {
+    final datos = await _rpc('archivar_ficha_animal', {'p_id_animal': id});
+    if (datos is! Map) {
+      throw const ErrorAnimales('No se pudo confirmar el archivo de la ficha.');
+    }
+    return AnimalModelo.desdeSupabase(Map<String, dynamic>.from(datos));
   }
 
   @override

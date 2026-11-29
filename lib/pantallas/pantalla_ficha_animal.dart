@@ -45,6 +45,7 @@ class PantallaFichaAnimal extends StatefulWidget {
 class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
   late AnimalModelo animal = widget.animal;
   bool _cargando = false;
+  bool _archivando = false;
   String? _error;
   //openrouter
   bool _probandoRuta = false;
@@ -256,6 +257,65 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     if (actualizado != null && mounted) {
       setState(() => animal = actualizado);
       ServicioAnimales.notificarCambio();
+    }
+  }
+
+  Future<void> _archivarFicha() async {
+    final perfilActual = widget.perfil;
+    if (_archivando ||
+        perfilActual == null ||
+        !perfilActual.activo ||
+        perfilActual.rol != RolUsuario.administrador ||
+        !animal.activo ||
+        animal.esDemostracion) {
+      return;
+    }
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (contexto) => AlertDialog(
+        title: const Text('Archivar ficha'),
+        content: Text(
+          '¿Archivar la ficha de ${animal.nombre}?\n\n'
+          'Dejará de aparecer como ficha activa para la comunidad, pero se conservarán los avistamientos y las incidencias registradas.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(contexto).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirmar_archivar_ficha'),
+            onPressed: () => Navigator.of(contexto).pop(true),
+            child: const Text('Archivar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmar != true) return;
+
+    setState(() => _archivando = true);
+    try {
+      final actualizada = await ServicioAnimales.proveedor.archivar(animal.id);
+      if (!mounted) return;
+      setState(() {
+        animal = actualizada;
+        _archivando = false;
+      });
+      ServicioAnimales.notificarCambio();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Ficha archivada. Se conservan los avistamientos y las incidencias.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _archivando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
     }
   }
 
@@ -552,6 +612,21 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           colorIcono: ColoresAnimalesPatitas.cafe,
           alPresionar: () => _evaluar(TipoEvaluacionAnimal.revision),
         ),
+      if (perfilActual.activo &&
+          perfilActual.rol == RolUsuario.administrador &&
+          animal.activo &&
+          !animal.esDemostracion)
+        _construirBotonAccionSecundaria(
+          key: const ValueKey('boton_archivar_ficha'),
+          etiqueta: 'Archivar ficha',
+          subtitulo: _archivando
+              ? 'Archivando ficha...'
+              : 'Ocultar a la comunidad conservando avistamientos e incidencias',
+          icono: Icons.archive_outlined,
+          colorFondoIcono: const Color(0xFFFEE2E2),
+          colorIcono: const Color(0xFF991B1B),
+          alPresionar: _archivando ? null : _archivarFicha,
+        ),
       if (perfilActual.rol.puedeValidarSalud) ...[
         _construirBotonAccionSecundaria(
           etiqueta: 'Evaluar vacunación',
@@ -749,14 +824,16 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
   }
 
   Widget _construirBotonAccionSecundaria({
+    Key? key,
     required String etiqueta,
     required String subtitulo,
     required IconData icono,
     required Color colorFondoIcono,
     required Color colorIcono,
-    required VoidCallback alPresionar,
+    required VoidCallback? alPresionar,
   }) {
     return Material(
+      key: key,
       color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),

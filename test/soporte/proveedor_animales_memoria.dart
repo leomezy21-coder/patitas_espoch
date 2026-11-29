@@ -5,6 +5,7 @@ import 'package:patitas_espoch/servicios/servicio_animales.dart';
 class ProveedorAnimalesMemoria implements ProveedorAnimales {
   List<AnimalModelo> animales = AnimalModelo.obtenerAnimalesDeMuestra();
   int registros = 0;
+  int archivos = 0;
   bool fallar = false;
   SolicitudRegistroAnimal? ultimaSolicitud;
   @override
@@ -73,6 +74,45 @@ class ProveedorAnimalesMemoria implements ProveedorAnimales {
       );
     }).toList();
   }
+  @override
+  Future<AnimalModelo> archivar(String id) async {
+    archivos++;
+    if (fallar) throw const ErrorAnimales('Error de conexión de prueba');
+    AnimalModelo? archivado;
+    animales = animales.map((a) {
+      if (a.id != id) return a;
+      archivado = AnimalModelo(
+        id: a.id,
+        identificador: a.identificador,
+        nombre: a.nombre,
+        especie: a.especie,
+        raza: a.raza,
+        sexo: a.sexo,
+        caracteristicasFisicas: a.caracteristicasFisicas,
+        zonaHabitual: a.zonaHabitual,
+        urlFotografia: a.urlFotografia,
+        comportamiento: a.comportamiento,
+        recomendaciones: a.recomendaciones,
+        vacunasAplicadas: a.vacunasAplicadas,
+        ultimoAvistamiento: a.ultimoAvistamiento,
+        activo: false,
+        revisionAdministrativa: a.revisionAdministrativa,
+        estadoVacunacion: a.estadoVacunacion,
+        estadoComportamiento: a.estadoComportamiento,
+        estadoGeneralServidor: a.estadoGeneralServidor,
+        observacionRevision: a.observacionRevision,
+        observacionVacunacion: a.observacionVacunacion,
+        historialVacunaciones: a.historialVacunaciones,
+        esDemostracion: a.esDemostracion,
+      );
+      return archivado!;
+    }).toList();
+    if (archivado == null) {
+      throw const ErrorAnimales('Animal no encontrado.');
+    }
+    return archivado!;
+  }
+
   @override
   Future<void> validarComportamiento(
     String id,
