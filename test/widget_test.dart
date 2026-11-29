@@ -877,7 +877,7 @@ void main() {
         find.byKey(const ValueKey('tarjeta_admin_asignacion_roles')),
         findsOneWidget,
       );
-      expect(find.text('Personal autorizado'), findsOneWidget);
+      expect(find.text('Gestión del campus'), findsOneWidget);
       expect(find.text('Usuario'), findsOneWidget);
       expect(find.text('Fichas pendientes'), findsOneWidget);
       expect(find.text('Incidencias activas'), findsOneWidget);

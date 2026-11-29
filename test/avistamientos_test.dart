@@ -663,8 +663,32 @@ void main() {
       );
     },
   );
+  testWidgets('Ficha sin ubicación desactiva Cómo llegar', (tester) async {
+    final animal = await ServicioAnimales.proveedor.obtener(idAnimal);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaFichaAnimal(
+          animal: animal,
+          perfil: perfil,
+          recargarAlIniciar: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final botonTrazar = find.byKey(
+      const ValueKey('trazar_ruta_ultimo_avistamiento'),
+    );
+    expect(tester.widget<OutlinedButton>(botonTrazar).onPressed, isNull);
+    expect(
+      find.textContaining('Todavía no existen avistamientos'),
+      findsOneWidget,
+    );
+    expect(rutas.llamadasCalcular, 0);
+  });
+
   testWidgets(
-    'Ficha del animal muestra informacion util del ultimo avistamiento y conserva Trazar ruta al ultimo avistamiento',
+    'Ficha del animal muestra informacion util del ultimo avistamiento y permite consultar Cómo llegar',
     (tester) async {
       const animalRegistrado = AnimalModelo(
         id: idAnimal,
@@ -716,7 +740,7 @@ void main() {
         const ValueKey('trazar_ruta_ultimo_avistamiento'),
       );
       expect(botonTrazar, findsOneWidget);
-      expect(find.text('Trazar ruta al último avistamiento'), findsOneWidget);
+      expect(find.text('Cómo llegar'), findsOneWidget);
 
       await tester.ensureVisible(botonTrazar);
       await tester.pumpAndSettle();
