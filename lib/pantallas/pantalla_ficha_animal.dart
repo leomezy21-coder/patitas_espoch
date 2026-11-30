@@ -452,34 +452,36 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
                             const SizedBox(height: 16),
                             _construirAvisoMapa(),
                             const SizedBox(height: 16),
-                            FilledButton.icon(
-                              key: const ValueKey('reportar_desde_ficha'),
-                              onPressed: _reportarAvistamiento,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: ColoresAnimalesPatitas.naranja,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(48, 50),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
+                            if (animal.activo)
+                              FilledButton.icon(
+                                key: const ValueKey('reportar_desde_ficha'),
+                                onPressed: _reportarAvistamiento,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor:
+                                      ColoresAnimalesPatitas.naranja,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(48, 50),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
                                 ),
-                                textStyle: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
+                                icon: const Icon(
+                                  Icons.add_location_alt_outlined,
+                                  size: 20,
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
+                                label: const Text(
+                                  'Reportar avistamiento',
+                                  textAlign: TextAlign.center,
                                 ),
                               ),
-                              icon: const Icon(
-                                Icons.add_location_alt_outlined,
-                                size: 20,
-                              ),
-                              label: const Text(
-                                'Reportar avistamiento',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
                             const SizedBox(height: 10),
                             OutlinedButton.icon(
                               key: const ValueKey(
@@ -627,9 +629,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
         _construirBotonAccionSecundaria(
           key: const ValueKey('boton_archivar_ficha'),
           etiqueta: 'Archivar ficha',
-          subtitulo: _archivando
-              ? 'Archivando ficha...'
-              : 'Ocultar a la comunidad conservando avistamientos e incidencias',
+          subtitulo: _archivando ? 'Archivando ficha...' : 'Ocultar a la comunidad conservando avistamientos e incidencias',
           icono: Icons.archive_outlined,
           colorFondoIcono: const Color(0xFFFEE2E2),
           colorIcono: const Color(0xFF991B1B),

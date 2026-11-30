@@ -11,6 +11,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final List<AnimalModelo>? animales;
   final PerfilUsuarioModelo? perfil;
   final bool soloPropios;
+  final bool soloActivos;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
 
@@ -19,6 +20,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.animales,
     this.perfil,
     this.soloPropios = false,
+    this.soloActivos = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
   });
@@ -109,6 +111,9 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
       return _todosLosAnimales
           .where(VistaCatalogoAnimales.esFichaPendientePersonalAutorizado)
           .toList();
+    }
+    if (widget.soloActivos) {
+      return _todosLosAnimales.where((animal) => animal.activo).toList();
     }
     return _todosLosAnimales;
   }
