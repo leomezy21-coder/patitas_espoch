@@ -200,7 +200,7 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  IF v_tipo NOT IN ('herido', 'desorientado', 'fuera_zona', 'atencion') THEN
+  IF v_tipo NOT IN ('herido', 'desorientado', 'fuera_zona', 'atencion', 'comportamiento') THEN
     RAISE EXCEPTION 'Selecciona un tipo de incidencia valido.'
       USING ERRCODE = '22023';
   END IF;
