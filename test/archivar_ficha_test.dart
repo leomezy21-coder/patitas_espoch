@@ -50,6 +50,41 @@ AnimalModelo _animalReal({bool activo = true, bool esDemostracion = false}) =>
     );
 
 void main() {
+  testWidgets(
+    'R04: solo las fichas activas permiten abrir el formulario de avistamientos',
+    (tester) async {
+      ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
+
+      for (final rol in [
+        RolUsuario.usuarioGeneral,
+        RolUsuario.personalAutorizado,
+        RolUsuario.administrador,
+      ]) {
+        for (final activo in [true, false]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: PantallaFichaAnimal(
+                key: UniqueKey(),
+                animal: _animalReal(activo: activo),
+                perfil: _perfil(rol),
+                recargarAlIniciar: false,
+              ),
+            ),
+          );
+
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey('reportar_desde_ficha')),
+            activo ? findsOneWidget : findsNothing,
+          );
+
+          expect(find.text('Consultar avistamientos'), findsOneWidget);
+        }
+      }
+    },
+  );
+
   setUp(() {
     ServicioAvistamientos.configurarProveedorPrueba(
       ProveedorAvistamientosMemoria(),

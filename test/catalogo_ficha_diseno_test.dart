@@ -29,6 +29,47 @@ Future<void> montarVista(
 }
 
 void main() {
+  final animalesR04 = [
+    AnimalModelo.desdeSupabase({
+      'id_animal': 'r04-activo',
+      'nombre': 'Animal activo R04',
+      'especie': 'Perro',
+      'activo': true,
+    }),
+    AnimalModelo.desdeSupabase({
+      'id_animal': 'r04-archivado',
+      'nombre': 'Animal archivado R04',
+      'especie': 'Perro',
+      'activo': false,
+    }),
+  ];
+
+  testWidgets('R04: catalogo principal oculta fichas archivadas', (
+    tester,
+  ) async {
+    await montarVista(
+      tester,
+      VistaCatalogoAnimales(animales: animalesR04, soloActivos: true),
+    );
+
+    expect(find.text('Animal activo R04'), findsOneWidget);
+    expect(find.text('Animal archivado R04'), findsNothing);
+    expect(find.text('Ficha inactiva'), findsNothing);
+  });
+
+  testWidgets('R04: consulta de registros propios conserva fichas archivadas', (
+    tester,
+  ) async {
+    await montarVista(
+      tester,
+      VistaCatalogoAnimales(animales: animalesR04, soloPropios: true),
+    );
+
+    expect(find.text('Animal activo R04'), findsOneWidget);
+    expect(find.text('Animal archivado R04'), findsOneWidget);
+    expect(find.text('Ficha inactiva'), findsOneWidget);
+  });
+
   testWidgets(
     'Combina especie y búsqueda por zona o rasgos sin exigir tildes',
     (tester) async {
