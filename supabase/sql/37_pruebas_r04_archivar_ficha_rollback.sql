@@ -93,6 +93,30 @@ SELECT public.registrar_incidencia(
   NULL
 );
 
+-- Prueba de incidencia de comportamiento antes del archivo.
+DO $$
+DECLARE
+  v_id uuid := gen_random_uuid();
+  v_resultado jsonb;
+BEGIN
+  PERFORM set_config(
+    'request.jwt.claim.sub',
+    current_setting('r04_test.general'), true
+  );
+
+  v_resultado := public.registrar_incidencia(
+    v_id,
+    current_setting('r04_test.animal')::uuid,
+    'comportamiento',
+    'Incidencia de comportamiento de prueba',
+    NULL, NULL, NULL
+  );
+
+  IF (v_resultado ->> 'tipo') IS DISTINCT FROM 'comportamiento'
+     OR (v_resultado ->> 'id_incidencia')::uuid IS DISTINCT FROM v_id THEN
+    RAISE EXCEPTION 'No se registro la incidencia de comportamiento';
+  END IF;
+END $$;
 -- 1. Roles sin permiso o cuenta inactiva no pueden archivar la ficha ni escribir en bitacora.
 DO $$
 DECLARE
@@ -227,6 +251,35 @@ BEGIN
   END IF;
 END $$;
 
+-- Bloqueo de incidencias de comportamiento tras el archivo.
+DO $$
+DECLARE
+  v_actor text;
+BEGIN
+  FOREACH v_actor IN ARRAY ARRAY[
+    current_setting('r04_test.general'),
+    current_setting('r04_test.personal'),
+    current_setting('r04_test.admin')
+  ] LOOP
+    PERFORM set_config('request.jwt.claim.sub', v_actor, true);
+
+    BEGIN
+      PERFORM public.registrar_incidencia(
+        gen_random_uuid(),
+        current_setting('r04_test.animal')::uuid,
+        'comportamiento',
+        'Incidencia posterior al archivo',
+        NULL, NULL, NULL
+      );
+      RAISE EXCEPTION 'Permitio reportar comportamiento tras archivo';
+    EXCEPTION
+      WHEN invalid_parameter_value THEN
+        IF SQLERRM NOT LIKE '%ficha archivada%' THEN
+          RAISE;
+        END IF;
+    END;
+  END LOOP;
+END $$;
 -- 5. Rechazo de nuevos avistamientos sobre ficha archivada y conservacion de reintento previo (como postgres/service_role).
 RESET ROLE;
 DO $$
