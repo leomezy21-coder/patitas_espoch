@@ -30,7 +30,7 @@ async function preparar({activo=true,tokenValido=true,fallarGuardado=false,guard
     estado.foto={public_id:`patitas_espoch/animales/${usuario}/${id}`,format:'png',bytes:20,width:1,height:1,secure_url:'https://res.cloudinary.com/nube/image/upload/v1/foto.png'};
     return Response.json(estado.foto);
   };
-  const fuente=stripTypeScriptTypes(await readFile(new URL('../supabase/functions/registrar-animal/index.ts',import.meta.url),'utf8')).replace(/^import .+;\n/gm,'');
+  const fuente=stripTypeScriptTypes(await readFile(new URL('../supabase/functions/registrar-animal/index.ts',import.meta.url),'utf8')).replace(/^import .+;\r?\n/gm,'');
   const parametros={createClient:crearCliente,Deno:{env:{get:k=>entorno[k]},serve:h=>handler=h},fetch:peticionExterna,
     Request,Response,File,Blob,FormData,Uint8Array,URLSearchParams,URL,TextEncoder,AbortSignal,crypto,btoa,console:{error:()=>{}},...validacion};
   new Function(...Object.keys(parametros),fuente)(...Object.values(parametros));

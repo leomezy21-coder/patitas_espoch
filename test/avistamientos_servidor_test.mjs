@@ -51,7 +51,7 @@ async function preparar(opciones = {}) {
     return Response.json(estado.foto);
   };
   const fuente = stripTypeScriptTypes(await readFile(new URL('../supabase/functions/registrar-avistamiento/index.ts', import.meta.url), 'utf8'))
-    .replace(/^import[\s\S]*?;\n/gm, '');
+    .replace(/^import[\s\S]*?;\r?\n/gm, '');
   const parametros = {
     createClient: (_url, clave) => clave === entorno.SUPABASE_SERVICE_ROLE_KEY ? administrador : cliente,
     Deno: {env: {get: clave => entorno[clave]}, serve: funcion => manejador = funcion},
