@@ -1,15 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-
-interface AvisoReclamado {
-  id_sincronizacion: string;
-  id_incidencia: string;
-}
-
-interface ResultadoTelegram {
-  idMensaje: number | null;
-  error: string | null;
-}
+import { enviarAviso, type AvisoReclamado } from './telegram.ts';
 
 const codificador = new TextEncoder();
 
@@ -17,44 +8,10 @@ function autorizar(solicitud: Request): boolean {
   const esperado = Deno.env.get('PATITAS_TELEGRAM_CRON_SECRET') ?? '';
   const recibido = solicitud.headers.get('x-patitas-telegram-secret') ?? '';
   if (esperado.length < 32) return false;
-
   const claveEsperada = codificador.encode(esperado);
   const claveRecibida = codificador.encode(recibido);
   return claveEsperada.length === claveRecibida.length &&
     timingSafeEqual(claveRecibida, claveEsperada);
-}
-
-async function enviarAviso(
-  token: string, idGrupo: string, idIncidencia: string,
-): Promise<ResultadoTelegram> {
-  try {
-    const respuesta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: idGrupo,
-        text: `Patitas ESPOCH | Prueba I04\nIncidencia reportada: ${idIncidencia}`,
-        reply_markup: {
-          inline_keyboard: [[{ text: 'En atención', callback_data: `i04:a:${idIncidencia}` }]],
-        },
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!respuesta.ok) {
-      return { idMensaje: null, error: `telegram_http_${respuesta.status}` };
-    }
-
-    const datos = await respuesta.json();
-    const idMensaje: unknown = datos?.result?.message_id;
-    if (datos?.ok === true && typeof idMensaje === 'number' &&
-        Number.isSafeInteger(idMensaje) && idMensaje > 0) {
-      return { idMensaje, error: null };
-    }
-    return { idMensaje: null, error: 'telegram_respuesta_inesperada' };
-  } catch {
-    // Si no se conoce el resultado del proveedor, el piloto no reenvía el aviso.
-    return { idMensaje: null, error: 'telegram_resultado_desconocido' };
-  }
 }
 
 Deno.serve(async (solicitud) => {
@@ -67,25 +24,29 @@ Deno.serve(async (solicitud) => {
 
   const token = Deno.env.get('TELEGRAM_BOT_TOKEN');
   const idGrupo = Deno.env.get('TELEGRAM_CHAT_ID');
-  const idReportante = Deno.env.get('TELEGRAM_REPORTANTE_PRUEBA_ID');
   const url = Deno.env.get('SUPABASE_URL');
   const claveServicio = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!token || !idGrupo || !idReportante || !url || !claveServicio) {
-    return Response.json({ error: 'Falta configurar el piloto I04.' }, { status: 500 });
+  if (!token || !idGrupo || !url || !claveServicio) {
+    return Response.json({ error: 'Falta configurar I04.' }, { status: 500 });
+  }
+  // Segundo bloqueo: no reclamar datos hasta revisar el grupo destinatario.
+  if (Deno.env.get('TELEGRAM_GRUPO_AUTORIZADO') !== 'true') {
+    return Response.json({ enviados: 0, motivo: 'grupo_no_habilitado' });
   }
 
   const cliente = createClient(url, claveServicio, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error: errorReclamo } = await cliente
-    .rpc('reclamar_aviso_telegram_piloto', { p_id_reportante: idReportante });
+    .rpc('reclamar_aviso_telegram_general');
   if (errorReclamo) {
     return Response.json({ error: 'No se pudo reclamar un aviso.' }, { status: 500 });
   }
   const aviso: AvisoReclamado | undefined = data?.[0];
   if (!aviso) return Response.json({ enviados: 0 });
 
-  const resultado = await enviarAviso(token, idGrupo, aviso.id_incidencia);
+  const resultado = await enviarAviso(token, idGrupo, aviso);
+  // Conserva el finalizador y la clave de operación histórica del SQL 31.
   const { data: registrado, error: errorRegistro } = await cliente
     .rpc('finalizar_aviso_telegram_piloto', {
       p_id_sincronizacion: aviso.id_sincronizacion,

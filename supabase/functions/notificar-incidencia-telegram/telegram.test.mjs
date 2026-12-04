@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { construirMensaje, construirSolicitud, enviarAviso } from './telegram.ts';
+const aviso = { id_sincronizacion:'04000000-0000-4000-8000-000000000001',id_incidencia:'04000000-0000-4000-8000-000000000002',animal:'Toffe',tipo:'salud',descripcion:'Herida en pata <b>delantera</b>',fecha_registro:'2026-12-04T14:00:00Z' };
+const ok = () => Response.json({ok:true,result:{message_id:42}});
+test('mensaje contiene datos reales y conserva texto plano',()=>{const s=construirMensaje(aviso);assert.match(s,/Toffe/);assert.match(s,/salud/);assert.match(s,/<b>delantera<\/b>/);assert.doesNotMatch(s,/Prueba I04/);assert.match(s,/Reportada/);assert.match(s,/09:00|9:00/)});
+test('datos ausentes y fecha inválida',()=>{const s=construirMensaje({...aviso,animal:null,tipo:null,descripcion:null,fecha_registro:'x'});assert.match(s,/Sin identificar/);assert.match(s,/Sin descripción/);assert.match(s,/No disponible/)});
+test('mensaje largo respeta límite y no parte emoji',()=>{const s=construirMensaje({...aviso,animal:'x'.repeat(5000),tipo:'y'.repeat(5000),descripcion:'🐶'.repeat(5000)});assert.ok(s.length<4096);assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(s));assert.match(s,/…/)});
+test('botón compatible y protección de contenido',()=>{const s=construirSolicitud('-100123',aviso);assert.equal(s.reply_markup.inline_keyboard[0][0].callback_data,`i04:a:${aviso.id_incidencia}`);assert.equal(s.protect_content,true);assert.equal(s.link_preview_options.is_disabled,true);assert.equal('parse_mode' in s,false)});
+test('envío exitoso simulado',async()=>{let calls=0;const r=await enviarAviso('simulado','-100123',aviso,async(_url,init)=>{calls++;assert.equal(JSON.parse(init.body).chat_id,'-100123');return ok()});assert.deepEqual(r,{idMensaje:42,error:null});assert.equal(calls,1)});
+test('error HTTP definitivo no reintenta',async()=>{let calls=0;const r=await enviarAviso('simulado','-100123',aviso,async()=>{calls++;return new Response('',{status:403})});assert.equal(r.error,'telegram_http_403');assert.equal(calls,1)});
+test('429 explícito breve reintenta una vez',async()=>{let calls=0;let wait=0;const r=await enviarAviso('simulado','-100123',aviso,async()=>++calls===1?Response.json({ok:false,error_code:429,parameters:{retry_after:2}},{status:429}):ok(),async ms=>{wait=ms});assert.equal(r.idMensaje,42);assert.equal(calls,2);assert.equal(wait,2000)});
+test('error ambiguo no reintenta',async()=>{let calls=0;const r=await enviarAviso('simulado','-100123',aviso,async()=>{calls++;throw new Error('timeout')});assert.equal(r.error,'telegram_resultado_desconocido');assert.equal(calls,1)});
+test('429 largo no reintenta',async()=>{let calls=0;const r=await enviarAviso('simulado','-100123',aviso,async()=>{calls++;return Response.json({ok:false,error_code:429,parameters:{retry_after:60}},{status:429})});assert.equal(r.error,'telegram_http_429');assert.equal(calls,1)});
