@@ -45,6 +45,45 @@ class ResumenAvistamientoPersonal {
 }
 
 abstract final class ServicioPerfilUsuario {
+  static Future<String> actualizarMiNombre({
+    required String idUsuario,
+    required String nombreCompleto,
+  }) async {
+    if (!ConfiguracionSupabase.estaInicializado) {
+      throw StateError('Supabase no está inicializado.');
+    }
+
+    final cliente = Supabase.instance.client;
+
+    if (cliente.auth.currentSession == null ||
+        cliente.auth.currentUser?.id != idUsuario) {
+      throw StateError('No existe una sesión válida.');
+    }
+
+    final nombre = nombreCompleto.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+    if (nombre.runes.length < 2 || nombre.runes.length > 100) {
+      throw const FormatException(
+        'El nombre debe tener entre 2 y 100 caracteres.',
+      );
+    }
+
+    final resultado = await cliente.rpc(
+      'actualizar_mi_nombre',
+      params: {'p_nombre_completo': nombre},
+    );
+
+    if (cliente.auth.currentUser?.id != idUsuario) {
+      throw StateError('La sesión ha cambiado.');
+    }
+
+    if (resultado is! String || resultado.trim().isEmpty) {
+      throw const FormatException('El servidor no devolvió un nombre válido.');
+    }
+
+    return resultado;
+  }
+
   static Future<AvistamientoModelo> obtenerDetalleAvistamiento(
     String idAvistamiento,
     String idUsuario,

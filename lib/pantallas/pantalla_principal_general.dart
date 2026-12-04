@@ -23,6 +23,7 @@ import 'pantalla_mis_avistamientos.dart';
 import '../modelos/catalogo_avatares.dart';
 import '../servicios/servicio_avatares.dart';
 import 'pantalla_seleccionar_avatar.dart';
+import '../servicios/servicio_perfil_usuario.dart';
 
 /// Pantalla principal autenticada de Patitas ESPOCH.
 /// Consulta el perfil y rol del usuario desde el servidor antes de habilitar la navegacion:
@@ -44,6 +45,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     with WidgetsBindingObserver {
   int _indicePestana = 0;
   bool _cerrandoSesion = false;
+  bool _editandoNombre = false;
+  Completer<void>? _finVerificacionPerfil;
   bool _cargandoPerfil = true;
   bool _verificandoPerfil = false;
   bool _moduloIncidenciasAbiertoPorNotificacion = false;
@@ -176,6 +179,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     final anterior = _resultadoPerfil?.perfil;
     final rutaPrincipal = anterior == null ? null : ModalRoute.of(context);
     _verificandoPerfil = true;
+    final finVerificacion = Completer<void>();
+    _finVerificacionPerfil = finVerificacion;
     setState(() {
       _cargandoPerfil = true;
       _avatarId = CatalogoAvatares.avatarPredeterminado;
@@ -198,6 +203,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
       );
     } finally {
       _verificandoPerfil = false;
+      _finVerificacionPerfil = null;
+      finVerificacion.complete();
     }
     if (!mounted || _cerrandoSesion) return;
 
@@ -285,6 +292,207 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
       });
 
       debugPrint('Error al cargar el avatar: $error');
+    }
+  }
+
+  /// Permite editar el nombre del usuario autenticado.
+  Future<void> _editarNombreUsuario(PerfilUsuarioModelo perfil) async {
+    if (!mounted ||
+        _editandoNombre ||
+        _cerrandoSesion ||
+        _cargandoPerfil ||
+        !perfil.activo ||
+        _resultadoPerfil?.perfil?.idUsuario != perfil.idUsuario ||
+        !ServicioAutenticacion.tieneSesionActiva) {
+      return;
+    }
+
+    setState(() {
+      _editandoNombre = true;
+    });
+
+    final formulario = GlobalKey<FormState>();
+    String nombre = perfil.nombreCompleto ?? '';
+
+    try {
+      final nuevoNombre = await showDialog<String>(
+        context: context,
+        builder: (contextoDialogo) {
+          return AlertDialog(
+            backgroundColor: TemaPatitas.colorSuperficie,
+            title: const Text(
+              'Editar nombre',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: TemaPatitas.colorMarronOscuro,
+              ),
+            ),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formulario,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Ingresa el nombre que deseas mostrar '
+                      'en tu perfil de Patitas ESPOCH.',
+                    ),
+                    const SizedBox(height: 16),
+
+                    TextFormField(
+                      key: const ValueKey('campo_editar_nombre'),
+                      initialValue: nombre,
+                      autofocus: true,
+                      maxLength: 100,
+                      textCapitalization: TextCapitalization.words,
+                      keyboardType: TextInputType.name,
+                      decoration: const InputDecoration(
+                        labelText: 'Nombre completo',
+                        hintText: 'Ingresa tu nombre',
+                        prefixIcon: Icon(Icons.person_outline),
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (valor) {
+                        final texto = (valor ?? '')
+                            .replaceAll(RegExp(r'\s+'), ' ')
+                            .trim();
+
+                        if (texto.isEmpty) {
+                          return 'Ingresa tu nombre.';
+                        }
+
+                        if (texto.runes.length < 2 ||
+                            texto.runes.length > 100) {
+                          return 'Debe tener entre 2 y 100 caracteres.';
+                        }
+
+                        return null;
+                      },
+                      onSaved: (valor) {
+                        nombre = (valor ?? '')
+                            .replaceAll(RegExp(r'\s+'), ' ')
+                            .trim();
+                      },
+                    ),
+
+                    const Text(
+                      'Tu correo institucional y tus roles '
+                      'no serán modificados.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: TemaPatitas.colorTextoSecundario,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(contextoDialogo).pop();
+                },
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: estiloBotonPrimarioNaranja(),
+                onPressed: () {
+                  if (formulario.currentState?.validate() != true) {
+                    return;
+                  }
+
+                  formulario.currentState!.save();
+
+                  Navigator.of(contextoDialogo).pop(nombre);
+                },
+                child: const Text('Guardar'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (nuevoNombre == null) return;
+
+      final verificacionAnterior = _finVerificacionPerfil;
+      if (verificacionAnterior != null) {
+        await verificacionAnterior.future;
+      }
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          _resultadoPerfil?.perfil?.idUsuario != perfil.idUsuario ||
+          !ServicioAutenticacion.tieneSesionActiva) {
+        return;
+      }
+
+      if (nuevoNombre == _resultadoPerfil?.perfil?.nombreCompleto) {
+        return;
+      }
+
+      // Guardar el nombre en Supabase.
+      final nombreGuardado = await ServicioPerfilUsuario.actualizarMiNombre(
+        idUsuario: perfil.idUsuario,
+        nombreCompleto: nuevoNombre,
+      );
+
+      final verificacionPendiente = _finVerificacionPerfil;
+      if (verificacionPendiente != null) {
+        await verificacionPendiente.future;
+      }
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          _resultadoPerfil?.perfil?.idUsuario != perfil.idUsuario) {
+        return;
+      }
+
+      // Recuperar el perfil actualizado desde el servidor.
+      await _cargarPerfilUsuario();
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          _resultadoPerfil?.perfil?.idUsuario != perfil.idUsuario) {
+        return;
+      }
+
+      final nombreActualizado =
+          _resultadoPerfil?.perfil?.nombreCompleto == nombreGuardado;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nombreActualizado
+                ? 'Nombre actualizado correctamente.'
+                : 'Nombre guardado. Actualiza el perfil para verlo.',
+          ),
+          backgroundColor: nombreActualizado
+              ? TemaPatitas.colorVerdeEsmeralda
+              : TemaPatitas.colorNaranjaPrimario,
+        ),
+      );
+    } catch (error) {
+      debugPrint('Error al actualizar el nombre: $error');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo confirmar la actualización del nombre. '
+            'Actualiza tu perfil e inténtalo nuevamente.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _editandoNombre = false;
+        });
+      }
     }
   }
 
@@ -1285,14 +1493,43 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
 
               const SizedBox(height: 16),
 
-              Text(
-                perfil.nombreCompletoVisible,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: TemaPatitas.colorMarronOscuro,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      perfil.nombreCompletoVisible,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: TemaPatitas.colorMarronOscuro,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const ValueKey('boton_editar_nombre'),
+                    tooltip: 'Editar nombre',
+                    onPressed: _editandoNombre || _cargandoPerfil
+                        ? null
+                        : () => _editarNombreUsuario(perfil),
+                    icon: _editandoNombre
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: TemaPatitas.colorNaranjaPrimario,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.edit_outlined,
+                            size: 21,
+                            color: TemaPatitas.colorNaranjaPrimario,
+                          ),
+                  ),
+                ],
               ),
 
               const SizedBox(height: 6),
