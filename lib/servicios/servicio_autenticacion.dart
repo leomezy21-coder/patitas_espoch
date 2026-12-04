@@ -8,6 +8,7 @@ import '../modelos/perfil_usuario_modelo.dart';
 import '../validaciones/politica_contrasena.dart';
 import 'configuracion_supabase.dart';
 import 'servicio_notificaciones.dart';
+import 'servicio_roles.dart';
 
 /// Modelo de resultado para operaciones de autenticacion.
 class ResultadoAutenticacion {
@@ -165,6 +166,95 @@ class ServicioAutenticacion {
   /// Si la consulta falla o el perfil/rol no es valido, retorna un resultado fallido sin conceder permisos provisionales.
   static Future<ResultadoConsultaPerfil> obtenerPerfilUsuarioActual() {
     return _proveedor.obtenerPerfilUsuarioActual();
+  }
+
+  /// Combina el perfil y el estado multirrol verificados por el servidor.
+  /// Si las dos consultas no coinciden, no concede permisos provisionales.
+  static ResultadoConsultaPerfil vincularRolesVerificados(
+    ResultadoConsultaPerfil resultado,
+    EstadoRolesUsuarioModelo estado,
+  ) {
+    final perfil = resultado.perfil;
+    if (!resultado.exito || perfil == null) return resultado;
+    if (!perfil.activo ||
+        perfil.idUsuario != estado.idUsuario ||
+        perfil.rol != estado.rolActivo ||
+        perfil.idRol != estado.rolActivo.idRol ||
+        !estado.rolesAsignados.contains(RolUsuario.usuarioGeneral) ||
+        !estado.rolesAsignados.contains(perfil.rol)) {
+      return const ResultadoConsultaPerfil.fallido(
+        'El perfil y los roles asignados no coinciden. Reintenta la verificación.',
+      );
+    }
+    return ResultadoConsultaPerfil.exitoso(
+      PerfilUsuarioModelo(
+        idUsuario: perfil.idUsuario,
+        idRol: perfil.idRol,
+        rol: perfil.rol,
+        nombreCompleto: perfil.nombreCompleto,
+        correo: perfil.correo,
+        activo: perfil.activo,
+        fechaRegistro: perfil.fechaRegistro,
+        descripcionRol: perfil.descripcionRol,
+        rolesAsignados: estado.rolesAsignados,
+      ),
+    );
+  }
+
+  /// Cambia únicamente el rol seleccionado y verifica de nuevo el perfil.
+  /// No modifica la sesión de Supabase Auth ni concede roles nuevos.
+  static Future<ResultadoConsultaPerfil> seleccionarRolActivo({
+    required String idUsuarioEsperado,
+    required RolUsuario rol,
+  }) async {
+    const sesionInvalida = ResultadoConsultaPerfil.fallido(
+      'La sesión cambió. Vuelve a verificar tu perfil.',
+    );
+    if (!tieneSesionActiva) return sesionInvalida;
+    try {
+      final previo = await obtenerPerfilUsuarioActual();
+      final perfil = previo.perfil;
+      if (!previo.exito || perfil == null) return previo;
+      if (!tieneSesionActiva ||
+          perfil.idUsuario != idUsuarioEsperado ||
+          (ConfiguracionSupabase.estaInicializado &&
+              usuarioActual?.id != idUsuarioEsperado)) {
+        return sesionInvalida;
+      }
+      if (!perfil.tieneDatosMultirrol || !perfil.rolesAsignados.contains(rol)) {
+        return const ResultadoConsultaPerfil.fallido(
+          'El rol solicitado no está asignado a tu cuenta.',
+        );
+      }
+      if (perfil.rol != rol) {
+        await ServicioRoles.proveedorMultirrol.seleccionarRolActivo(
+          idUsuarioEsperado: idUsuarioEsperado,
+          rol: rol,
+        );
+      }
+      final actualizado = await obtenerPerfilUsuarioActual();
+      if (!actualizado.exito) return actualizado;
+      final nuevoPerfil = actualizado.perfil;
+      if (!tieneSesionActiva ||
+          nuevoPerfil == null ||
+          nuevoPerfil.idUsuario != idUsuarioEsperado ||
+          (ConfiguracionSupabase.estaInicializado &&
+              usuarioActual?.id != idUsuarioEsperado)) {
+        return sesionInvalida;
+      }
+      if (!nuevoPerfil.tieneDatosMultirrol || nuevoPerfil.rol != rol) {
+        return const ResultadoConsultaPerfil.fallido(
+          'El rol seleccionado cambió o no pudo confirmarse. Actualiza tu perfil.',
+        );
+      }
+      return actualizado;
+    } on ErrorRoles catch (error) {
+      return ResultadoConsultaPerfil.fallido(error.mensaje);
+    } catch (_) {
+      return const ResultadoConsultaPerfil.fallido(
+        'No se pudo confirmar el cambio de rol. Actualiza tu perfil.',
+      );
+    }
   }
 
   /// Cierra la sesion activa desvinculando previamente el dispositivo FCM.
@@ -619,7 +709,7 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
           .from('perfiles_usuario')
           .select(
             'id_usuario, id_rol, nombre_completo, activo, fecha_registro, '
-            'roles(id_rol, nombre, descripcion)',
+            'roles!perfiles_usuario_id_rol_fkey(id_rol, nombre, descripcion)',
           )
           .eq('id_usuario', usuario.id)
           .maybeSingle();
@@ -630,15 +720,33 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
         );
       }
 
-      return ResultadoConsultaPerfil.desdeMapaSupabase(
+      final resultado = ResultadoConsultaPerfil.desdeMapaSupabase(
         respuesta,
         correoSesion: correoSesion,
         idUsuarioEsperado: usuario.id,
       );
-    } on PostgrestException catch (_) {
+      // Las cuentas inactivas conservan su clasificación original, sin RPC
+      // de roles ni acceso provisional. Para cuentas activas, ambas lecturas
+      // deben confirmar la misma identidad y el mismo rol seleccionado.
+      if (!tieneSesionActiva || cliente.auth.currentUser?.id != usuario.id) {
+        return const ResultadoConsultaPerfil.fallido(
+          'La sesión cambió mientras se verificaba el perfil.',
+        );
+      }
+      if (!resultado.exito) return resultado;
+      final estado = await ServicioRoles.proveedorMultirrol.obtenerMisRoles(
+        idUsuarioEsperado: usuario.id,
+      );
+      if (!tieneSesionActiva || cliente.auth.currentUser?.id != usuario.id) {
+        return const ResultadoConsultaPerfil.fallido(
+          'La sesión cambió mientras se verificaban los roles.',
+        );
+      }
+      return ServicioAutenticacion.vincularRolesVerificados(resultado, estado);
+    } on PostgrestException catch (error) {
       if (kDebugMode) {
         debugPrint(
-          'Aviso: fallo PostgREST al consultar public.perfiles_usuario; se activa estado restringido.',
+          'Aviso: fallo PostgREST al verificar perfil (codigo ${error.code}).',
         );
       }
       return const ResultadoConsultaPerfil.fallido(

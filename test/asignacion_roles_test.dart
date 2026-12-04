@@ -67,15 +67,48 @@ class ProveedorRolesMemoria implements ProveedorRoles {
   }
 }
 
+// Simula las RPC multirrol reales sin conectarse a Supabase.
+class SimuladorAsignacionMultirrol {
+  int consultas = 0;
+  int escrituras = 0;
+  bool fallarCambio = false;
+  bool personalAsignado = false;
+
+  Map<String, dynamic> get registro => {
+    ...datos(),
+    'roles_asignados': [
+      {'id_rol': 1, 'rol': RolUsuario.usuarioGeneral.codigoBd},
+      if (personalAsignado)
+        {'id_rol': 2, 'rol': RolUsuario.personalAutorizado.codigoBd},
+    ],
+  };
+
+  Future<dynamic> invocar(
+    String nombre,
+    Map<String, dynamic> parametros,
+  ) async {
+    if (nombre == 'listar_usuarios_administracion') {
+      consultas++;
+      return [registro];
+    }
+    expect(nombre, 'agregar_rol_usuario');
+    expect(parametros, {'p_id_usuario': idDestino, 'p_id_rol': 2});
+    escrituras++;
+    if (fallarCambio) {
+      throw const ErrorRoles('Permiso revocado en servidor');
+    }
+    personalAsignado = true;
+    return registro;
+  }
+}
+
 Future<void> elegirPersonal(WidgetTester tester) async {
-  await tester.tap(find.text('Cambiar rol').first);
+  final boton = find.byKey(const ValueKey('cambiar_rol_$idDestino'));
+  await tester.ensureVisible(boton);
+  expect(find.text('Agregar Personal Autorizado'), findsOneWidget);
+  await tester.tap(boton);
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('selector_rol')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Personal Autorizado').last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Continuar'));
-  await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('confirmar_cambio_rol')), findsOneWidget);
 }
 
 void main() {
@@ -218,8 +251,10 @@ void main() {
   testWidgets(
     'No escribe sin confirmacion; despues guarda y recarga la lista real',
     (tester) async {
-      final proveedor = ProveedorRolesMemoria();
-      ServicioRoles.configurarProveedorPrueba(proveedor);
+      final proveedor = SimuladorAsignacionMultirrol();
+      ServicioRoles.configurarProveedorPrueba(
+        ProveedorRolesSupabase(invocar: proveedor.invocar),
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: PantallaAsignacionRoles(
@@ -238,8 +273,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(proveedor.escrituras, 1);
       expect(proveedor.consultas, 2);
-      expect(find.text('Rol: Personal Autorizado'), findsOneWidget);
-      expect(find.textContaining('Rol actualizado.'), findsOneWidget);
+      expect(proveedor.personalAsignado, isTrue);
+      expect(
+        find.textContaining('Personal Autorizado agregado.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('cambiar_rol_$idDestino')),
+      );
+      expect(find.text('Rol activo: Usuario General'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rol_asignado_${idDestino}_1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('rol_asignado_${idDestino}_2')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -247,8 +297,10 @@ void main() {
   testWidgets('Falla de servidor no muestra exito ni cambia el rol local', (
     tester,
   ) async {
-    final proveedor = ProveedorRolesMemoria()..fallarCambio = true;
-    ServicioRoles.configurarProveedorPrueba(proveedor);
+    final proveedor = SimuladorAsignacionMultirrol()..fallarCambio = true;
+    ServicioRoles.configurarProveedorPrueba(
+      ProveedorRolesSupabase(invocar: proveedor.invocar),
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: PantallaAsignacionRoles(perfil: perfil(RolUsuario.administrador)),
@@ -259,8 +311,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('confirmar_cambio_rol')));
     await tester.pumpAndSettle();
     expect(find.text('Permiso revocado en servidor'), findsOneWidget);
-    expect(find.text('Rol: Usuario General'), findsOneWidget);
-    expect(find.textContaining('Rol actualizado.'), findsNothing);
+    expect(proveedor.escrituras, 1);
+    expect(proveedor.consultas, 2);
+    expect(proveedor.personalAsignado, isFalse);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('cambiar_rol_$idDestino')),
+    );
+    expect(find.text('Rol activo: Usuario General'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('rol_asignado_${idDestino}_1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('rol_asignado_${idDestino}_2')),
+      findsNothing,
+    );
+    expect(find.textContaining('Personal Autorizado agregado.'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Busqueda, vacio, reintento y bloqueo de la propia cuenta', (

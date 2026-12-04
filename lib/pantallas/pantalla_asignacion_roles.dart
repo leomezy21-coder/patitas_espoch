@@ -75,71 +75,32 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
     _cargar(pagina: 0);
   }
 
+  bool _puedeEditar(UsuarioAdministracionModelo usuario) =>
+      _autorizado &&
+      !_guardando &&
+      !_cargando &&
+      usuario.activo &&
+      usuario.idUsuario != widget.perfil.idUsuario &&
+      usuario.tieneDatosMultirrol &&
+      !usuario.rolesAsignados.contains(RolUsuario.administrador);
+
   Future<void> _editar(UsuarioAdministracionModelo usuario) async {
-    if (_guardando ||
-        _cargando ||
-        !_autorizado ||
-        !usuario.activo ||
-        usuario.idUsuario == widget.perfil.idUsuario) {
-      return;
-    }
-    var elegido = usuario.rol;
-    final nuevo = await showDialog<RolUsuario>(
-      context: context,
-      builder: (contexto) => StatefulBuilder(
-        builder: (contexto, actualizar) => AlertDialog(
-          title: const Text('Asignar rol'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(usuario.correo),
-                const SizedBox(height: 8),
-                Text('Rol actual: ${usuario.rol.etiquetaVisible}'),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<RolUsuario>(
-                  key: const ValueKey('selector_rol'),
-                  initialValue: elegido,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Nuevo rol'),
-                  items: RolUsuario.values
-                      .map(
-                        (rol) => DropdownMenuItem(
-                          value: rol,
-                          child: Text(rol.etiquetaVisible),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (rol) {
-                    if (rol != null) actualizar(() => elegido = rol);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(contexto),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: elegido == usuario.rol
-                  ? null
-                  : () => Navigator.pop(contexto, elegido),
-              child: const Text('Continuar'),
-            ),
-          ],
-        ),
-      ),
+    if (!_puedeEditar(usuario)) return;
+    final agregar = !usuario.rolesAsignados.contains(
+      RolUsuario.personalAutorizado,
     );
-    if (!mounted || nuevo == null) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (contexto) => AlertDialog(
-        title: const Text('Confirmar cambio de rol'),
+        title: Text(
+          agregar
+              ? 'Agregar Personal Autorizado'
+              : 'Retirar Personal Autorizado',
+        ),
         content: Text(
-          '¿Asignar ${nuevo.etiquetaVisible} a ${usuario.correo}?\n\nEsta cuenta obtendrá los permisos de ese rol.',
+          agregar
+              ? '¿Agregar Personal Autorizado a ${usuario.correo}?\n\nConservará Usuario General y podrá seleccionar su nuevo rol desde su perfil.'
+              : '¿Retirar Personal Autorizado de ${usuario.correo}?\n\nConservará Usuario General. Si estaba utilizando Personal Autorizado, el servidor restablecerá su rol activo a Usuario General.',
         ),
         actions: [
           TextButton(
@@ -154,21 +115,30 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
         ],
       ),
     );
-    if (!mounted || confirmar != true) return;
+    if (!mounted || confirmar != true || !_puedeEditar(usuario)) return;
     setState(() {
       _guardando = true;
       _aviso = null;
     });
     String mensaje;
     try {
-      await ServicioRoles.proveedor.asignar(
-        idUsuario: usuario.idUsuario,
-        rolActual: usuario.rol,
-        rolNuevo: nuevo,
-      );
-      mensaje = 'Rol actualizado. La persona debe recargar su perfil o volver a iniciar sesión.';
+      final proveedor = ServicioRoles.proveedorMultirrol;
+      if (agregar) {
+        await proveedor.agregarRol(
+          idUsuario: usuario.idUsuario,
+          rol: RolUsuario.personalAutorizado,
+        );
+        mensaje = 'Personal Autorizado agregado. La persona puede actualizar su perfil para seleccionar el rol.';
+      } else {
+        await proveedor.retirarRol(
+          idUsuario: usuario.idUsuario,
+          rol: RolUsuario.personalAutorizado,
+        );
+        mensaje =
+            'Personal Autorizado retirado. El rol Usuario General se conserva.';
+      }
     } catch (error) {
-      // Una falla de red puede ocurrir despues de guardar: nunca afirmar exito local.
+      // No afirmar éxito si el servidor no confirmó el resultado.
       mensaje = ServicioRoles.mensajeError(error);
     }
     if (!mounted) return;
@@ -222,7 +192,7 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                             ),
                             const SizedBox(height: 8),
                             const Text(
-                              'Busca por correo y asigna un rol. Se muestran únicamente cuentas activas. Tu propio rol no se puede modificar desde este módulo.',
+                              'Busca por correo y consulta los roles asignados. Usuario General es obligatorio. Solo puedes agregar o retirar Personal Autorizado de otras cuentas no administrativas.',
                             ),
                             const SizedBox(height: 16),
                             TextField(
@@ -320,7 +290,11 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
 
   Widget _tarjeta(UsuarioAdministracionModelo usuario) {
     final propio = usuario.idUsuario == widget.perfil.idUsuario;
-    final habilitado = !_guardando && !propio && usuario.activo;
+    final habilitado = _puedeEditar(usuario);
+    final esAdmin = usuario.rolesAsignados.contains(RolUsuario.administrador);
+    final tienePersonal = usuario.rolesAsignados.contains(
+      RolUsuario.personalAutorizado,
+    );
     final colorRol = usuario.rol == RolUsuario.administrador
         ? TemaPatitas.colorAzulPolitecnico
         : usuario.rol == RolUsuario.personalAutorizado
@@ -398,7 +372,7 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'Rol: ${usuario.rol.etiquetaVisible}',
+                    'Rol activo: ${usuario.rol.etiquetaVisible}',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -406,27 +380,70 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                     ),
                   ),
                 ),
-                OutlinedButton(
-                  key: ValueKey('cambiar_rol_${usuario.idUsuario}'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: TemaPatitas.colorNaranjaPrimario,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: const Color(0xFFF1E5D6),
-                    minimumSize: const Size(112, 48),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    side: BorderSide.none,
-                  ),
-                  onPressed: habilitado ? () => _editar(usuario) : null,
-                  child: const Text('Cambiar rol'),
-                ),
               ],
+            ),
+            const SizedBox(height: 8),
+            if (usuario.tieneDatosMultirrol) ...[
+              const Text(
+                'Roles asignados:',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final rol in usuario.rolesAsignados)
+                    Chip(
+                      key: ValueKey(
+                        'rol_asignado_${usuario.idUsuario}_${rol.idRol}',
+                      ),
+                      avatar: Icon(
+                        rol == RolUsuario.usuarioGeneral
+                            ? Icons.lock_outline
+                            : Icons.badge_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        rol == RolUsuario.usuarioGeneral
+                            ? 'Usuario General (obligatorio)'
+                            : rol.etiquetaVisible,
+                      ),
+                      backgroundColor: TemaPatitas.colorSuperficie,
+                    ),
+                ],
+              ),
+            ] else
+              const Text(
+                'Roles asignados no verificados. Actualiza el servidor antes de modificar permisos.',
+              ),
+            if (esAdmin)
+              const Text(
+                'Cuenta administrativa protegida. Los cambios requieren gobernanza administrativa.',
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: ValueKey('cambiar_rol_${usuario.idUsuario}'),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: TemaPatitas.colorNaranjaPrimario,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFF1E5D6),
+                minimumSize: const Size(112, 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+                side: BorderSide.none,
+              ),
+              onPressed: habilitado ? () => _editar(usuario) : null,
+              child: Text(
+                tienePersonal
+                    ? 'Retirar Personal Autorizado'
+                    : 'Agregar Personal Autorizado',
+              ),
             ),
           ],
         ),

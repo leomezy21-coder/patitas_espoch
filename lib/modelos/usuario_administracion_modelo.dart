@@ -7,6 +7,12 @@ class UsuarioAdministracionModelo {
   final String? nombreCompleto;
   final RolUsuario rol;
   final bool activo;
+  final List<RolUsuario>? _rolesAsignados;
+
+  RolUsuario get rolActivo => rol;
+  bool get tieneDatosMultirrol => _rolesAsignados != null;
+  List<RolUsuario> get rolesAsignados =>
+      List<RolUsuario>.unmodifiable(_rolesAsignados ?? [rol]);
 
   const UsuarioAdministracionModelo({
     required this.idUsuario,
@@ -14,6 +20,7 @@ class UsuarioAdministracionModelo {
     required this.nombreCompleto,
     required this.rol,
     required this.activo,
+    this._rolesAsignados,
   });
 
   String get nombreVisible => (nombreCompleto?.trim().isNotEmpty ?? false)
@@ -46,12 +53,19 @@ class UsuarioAdministracionModelo {
         activo is! bool) {
       throw const FormatException('Respuesta administrativa invalida.');
     }
+    final rolesAsignados = datos.containsKey('roles_asignados')
+        ? EstadoRolesUsuarioModelo.validarRolesAsignados(
+            datos['roles_asignados'],
+            rol,
+          )
+        : null;
     return UsuarioAdministracionModelo(
       idUsuario: id,
       correo: correo,
       nombreCompleto: nombre as String?,
       rol: rol,
       activo: activo,
+      rolesAsignados: rolesAsignados,
     );
   }
 }

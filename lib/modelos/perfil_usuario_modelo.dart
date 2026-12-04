@@ -85,6 +85,72 @@ enum RolUsuario {
   }
 }
 
+/// Estado multirrol confirmado por las RPC del servidor.
+class EstadoRolesUsuarioModelo {
+  final String idUsuario;
+  final RolUsuario rolActivo;
+  final List<RolUsuario> rolesAsignados;
+
+  EstadoRolesUsuarioModelo._({
+    required this.idUsuario,
+    required this.rolActivo,
+    required this.rolesAsignados,
+  });
+
+  /// Rechaza listas incompletas, duplicadas o inconsistentes con el catálogo.
+  static List<RolUsuario> validarRolesAsignados(
+    Object? datos,
+    RolUsuario rolActivo,
+  ) {
+    if (datos is! List) {
+      throw const FormatException('Faltan los roles asignados.');
+    }
+    final roles = <RolUsuario>{};
+    for (final dato in datos) {
+      if (dato is! Map) {
+        throw const FormatException('Asignación de rol inválida.');
+      }
+      final id = dato['id_rol'];
+      final nombre = dato['rol'];
+      final rol = RolUsuario.desdeDatosServidor(
+        idRol: id is int ? id : null,
+        nombreRolBd: nombre is String ? nombre : null,
+      );
+      if (rol == null || !roles.add(rol)) {
+        throw const FormatException('Rol desconocido o duplicado.');
+      }
+    }
+    if (!roles.contains(RolUsuario.usuarioGeneral) ||
+        !roles.contains(rolActivo)) {
+      throw const FormatException('Asignaciones de roles inconsistentes.');
+    }
+    final ordenados = roles.toList()
+      ..sort((a, b) => a.idRol.compareTo(b.idRol));
+    return List<RolUsuario>.unmodifiable(ordenados);
+  }
+
+  factory EstadoRolesUsuarioModelo.desdeServidor(Map<String, dynamic> datos) {
+    final id = datos['id_usuario'];
+    final idRol = datos['id_rol'];
+    final nombre = datos['rol'];
+    final rol = RolUsuario.desdeDatosServidor(
+      idRol: idRol is int ? idRol : null,
+      nombreRolBd: nombre is String ? nombre : null,
+    );
+    if (id is! String ||
+        !RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
+            .hasMatch(id) ||
+        rol == null) {
+      throw const FormatException('Estado multirrol inválido.');
+    }
+    return EstadoRolesUsuarioModelo._(
+      idUsuario: id,
+      rolActivo: rol,
+      rolesAsignados: validarRolesAsignados(datos['roles_asignados'], rol),
+    );
+  }
+}
+
 /// Modelo que representa el perfil institucional activo y con rol verificado del usuario
 /// autenticado (RF-01 y RF-02), alineado con `public.perfiles_usuario` y `public.roles`.
 class PerfilUsuarioModelo {
@@ -96,6 +162,13 @@ class PerfilUsuarioModelo {
 
   /// Rol oficial verificado desde la tabla `public.roles`.
   final RolUsuario rol;
+
+  final List<RolUsuario>? _rolesAsignados;
+
+  RolUsuario get rolActivo => rol;
+  bool get tieneDatosMultirrol => _rolesAsignados != null;
+  List<RolUsuario> get rolesAsignados =>
+      List<RolUsuario>.unmodifiable(_rolesAsignados ?? [rol]);
 
   /// Columna `perfiles_usuario.nombre_completo` (`VARCHAR(150)` que permite `NULL` en BD).
   final String? nombreCompleto;
@@ -121,6 +194,7 @@ class PerfilUsuarioModelo {
     required this.activo,
     this.fechaRegistro,
     this.descripcionRol,
+    this._rolesAsignados,
   });
 
   /// Devuelve el nombre completo si esta registrado o un texto explicito cuando es `NULL` en la base de datos.
@@ -317,6 +391,22 @@ class ResultadoConsultaPerfil {
       );
     }
 
+    List<RolUsuario>? rolesAsignados;
+    // Compatibilidad temporal con consultas y pruebas del modelo anterior.
+    // El futuro flujo de autenticación multirrol deberá exigir esta lista.
+    if (mapa.containsKey('roles_asignados')) {
+      try {
+        rolesAsignados = EstadoRolesUsuarioModelo.validarRolesAsignados(
+          mapa['roles_asignados'],
+          rolResuelto,
+        );
+      } on FormatException {
+        return const ResultadoConsultaPerfil.fallido(
+          'Las asignaciones de roles no pudieron verificarse en el servidor.',
+        );
+      }
+    }
+
     final valorNombre = mapa['nombre_completo'];
     String? nombreNormalizado;
     if (valorNombre != null) {
@@ -340,6 +430,7 @@ class ResultadoConsultaPerfil {
         activo: true,
         fechaRegistro: fechaParseada,
         descripcionRol: descripcionRolBd,
+        rolesAsignados: rolesAsignados,
       ),
     );
   }

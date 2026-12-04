@@ -18,6 +18,7 @@ import '../servicios/servicio_notificaciones.dart';
 
 //fin notificacion push
 import '../componentes/contadores_perfil.dart';
+import '../componentes/selector_rol_perfil.dart';
 import 'pantalla_mis_avistamientos.dart';
 import '../modelos/catalogo_avatares.dart';
 import '../servicios/servicio_avatares.dart';
@@ -39,10 +40,12 @@ class PantallaPrincipalGeneral extends StatefulWidget {
       _PantallaPrincipalGeneralEstado();
 }
 
-class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
+class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
+    with WidgetsBindingObserver {
   int _indicePestana = 0;
   bool _cerrandoSesion = false;
   bool _cargandoPerfil = true;
+  bool _verificandoPerfil = false;
   bool _moduloIncidenciasAbiertoPorNotificacion = false;
   ResultadoConsultaPerfil? _resultadoPerfil;
   // Estado del avatar personalizado.
@@ -57,6 +60,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _suscripcionPrimerPlano = ServicioNotificaciones.avisosPrimerPlano.listen(
       _alRecibirAvisoPrimerPlano,
     );
@@ -68,14 +72,30 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _suscripcionPrimerPlano?.cancel();
     _suscripcionApertura?.cancel();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
+        ServicioAutenticacion.tieneSesionActiva) {
+      unawaited(_cargarPerfilUsuario());
+    }
+  }
+
   void _alRecibirAvisoPrimerPlano(AvisoPushIncidencia aviso) {
     final perfil = _resultadoPerfil?.perfil;
-    if (!mounted || perfil == null || !perfil.activo) return;
+    if (!mounted ||
+        _cargandoPerfil ||
+        _cerrandoSesion ||
+        perfil == null ||
+        !perfil.activo) {
+      return;
+    }
 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -100,7 +120,12 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
   Future<void> _abrirIncidenciasDesdeNotificacion(
     AvisoPushIncidencia aviso,
   ) async {
-    if (!mounted || _moduloIncidenciasAbiertoPorNotificacion) return;
+    if (!mounted ||
+        _cargandoPerfil ||
+        _cerrandoSesion ||
+        _moduloIncidenciasAbiertoPorNotificacion) {
+      return;
+    }
     final perfil = _resultadoPerfil?.perfil;
     if (perfil == null ||
         !perfil.activo ||
@@ -120,8 +145,37 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
     }
   }
 
-  /// Obtiene el perfil y rol actual desde `ServicioAutenticacion`.
-  Future<void> _cargarPerfilUsuario() async {
+  /// Consulta el servidor sin mantener permisos provisionales mientras se verifica.
+  Future<void> _cargarPerfilUsuario() => _verificarPerfil();
+
+  Future<void> _seleccionarRol(
+    PerfilUsuarioModelo perfil,
+    RolUsuario rol,
+  ) async {
+    if (!mounted ||
+        _verificandoPerfil ||
+        _cerrandoSesion ||
+        _resultadoPerfil?.perfil?.idUsuario != perfil.idUsuario ||
+        !perfil.tieneDatosMultirrol ||
+        !perfil.rolesAsignados.contains(rol) ||
+        perfil.rol == rol ||
+        !ServicioAutenticacion.tieneSesionActiva) {
+      return;
+    }
+    await _verificarPerfil(
+      rolSolicitado: rol,
+      idUsuarioEsperado: perfil.idUsuario,
+    );
+  }
+
+  Future<void> _verificarPerfil({
+    RolUsuario? rolSolicitado,
+    String? idUsuarioEsperado,
+  }) async {
+    if (!mounted || _verificandoPerfil || _cerrandoSesion) return;
+    final anterior = _resultadoPerfil?.perfil;
+    final rutaPrincipal = anterior == null ? null : ModalRoute.of(context);
+    _verificandoPerfil = true;
     setState(() {
       _cargandoPerfil = true;
       _avatarId = CatalogoAvatares.avatarPredeterminado;
@@ -130,10 +184,40 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
       _versionCargaAvatar++;
     });
 
-    final resultado = await ServicioAutenticacion.obtenerPerfilUsuarioActual();
-    if (!mounted) return;
+    ResultadoConsultaPerfil resultado;
+    try {
+      resultado = rolSolicitado == null
+          ? await ServicioAutenticacion.obtenerPerfilUsuarioActual()
+          : await ServicioAutenticacion.seleccionarRolActivo(
+              idUsuarioEsperado: idUsuarioEsperado!,
+              rol: rolSolicitado,
+            );
+    } catch (_) {
+      resultado = const ResultadoConsultaPerfil.fallido(
+        'No se pudo verificar el perfil y rol. Reintenta la verificación.',
+      );
+    } finally {
+      _verificandoPerfil = false;
+    }
+    if (!mounted || _cerrandoSesion) return;
 
-    final rolNuevo = resultado.perfil?.rol;
+    final perfil = resultado.perfil;
+    final cambioPermisos =
+        anterior != null &&
+        (perfil == null ||
+            !resultado.exito ||
+            !perfil.activo ||
+            anterior.idUsuario != perfil.idUsuario ||
+            anterior.rol != perfil.rol);
+    // Al perder permisos, descarta rutas abiertas con el perfil anterior.
+    if (cambioPermisos &&
+        rutaPrincipal != null &&
+        rutaPrincipal.isActive &&
+        !rutaPrincipal.isCurrent) {
+      Navigator.of(context)
+          .popUntil((ruta) => ruta == rutaPrincipal || ruta.isFirst);
+    }
+    final rolNuevo = perfil?.rol;
     final totalPestanasRol =
         (rolNuevo == RolUsuario.personalAutorizado ||
             rolNuevo == RolUsuario.administrador)
@@ -143,16 +227,23 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
     setState(() {
       _resultadoPerfil = resultado;
       _cargandoPerfil = false;
-      if (_indicePestana >= totalPestanasRol) {
+      if (rolSolicitado != null && resultado.exito) {
+        _indicePestana = 3;
+      } else if (perfil == null ||
+          anterior?.idUsuario != perfil.idUsuario ||
+          _indicePestana >= totalPestanasRol) {
         _indicePestana = 0;
       }
     });
 
-    final perfil = resultado.perfil;
-    if (perfil != null && perfil.activo) {
+    if (resultado.exito && perfil != null && perfil.activo) {
       unawaited(ServicioNotificaciones.vincularDispositivoConPerfil(perfil));
-
       unawaited(_cargarAvatarUsuario(perfil.idUsuario));
+      if (rolSolicitado != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Rol activo: ${perfil.rol.etiquetaVisible}')),
+        );
+      }
     }
   }
 
@@ -252,7 +343,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
 
   /// Confirma y ejecuta el cierre de sesion institucional.
   Future<void> _confirmarCierreSesion() async {
-    if (_cerrandoSesion) return;
+    if (_cerrandoSesion || _verificandoPerfil) return;
 
     final confirmar = await showDialog<bool>(
       context: context,
@@ -516,9 +607,20 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
                 ),
                 const SizedBox(height: 8),
                 _construirFilaDetallePerfil(
-                  'Rol asignado:',
+                  perfil.tieneDatosMultirrol ? 'Rol activo:' : 'Rol asignado:',
                   rolActual.etiquetaVisible,
                 ),
+                if (perfil.tieneDatosMultirrol &&
+                    perfil.rolesAsignados.length > 1) ...[
+                  const SizedBox(height: 12),
+                  SelectorRolPerfil(
+                    perfil: perfil,
+                    alSeleccionar: (rol) {
+                      Navigator.of(contextoDialogo).pop();
+                      unawaited(_seleccionarRol(perfil, rol));
+                    },
+                  ),
+                ],
                 const SizedBox(height: 8),
                 _construirFilaDetallePerfil(
                   'Estado de cuenta:',
@@ -692,7 +794,11 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
       backgroundColor: TemaPatitas.colorCremaFondo,
       body: _construirFondoConEncabezado(
         perfilVerificado: perfil,
-        hijo: IndexedStack(index: indiceSeguro, children: vistasNavegacion),
+        hijo: IndexedStack(
+          key: ValueKey('${perfil.idUsuario}:${perfil.idRol}'),
+          index: indiceSeguro,
+          children: vistasNavegacion,
+        ),
       ),
       bottomNavigationBar: _construirBarraNavegacionInferior(
         indiceSeleccionado: indiceSeguro,
@@ -862,7 +968,9 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
               backgroundColor: Colors.white.withValues(alpha: 0.9),
               foregroundColor: TemaPatitas.colorMarronOscuro,
             ),
-            onPressed: _cerrandoSesion ? null : _confirmarCierreSesion,
+            onPressed: _cerrandoSesion || _verificandoPerfil
+                ? null
+                : _confirmarCierreSesion,
           ),
         ],
       ),
@@ -1221,6 +1329,15 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
                 ),
               ),
 
+              if (perfil.tieneDatosMultirrol &&
+                  perfil.rolesAsignados.length > 1) ...[
+                const SizedBox(height: 16),
+                SelectorRolPerfil(
+                  perfil: perfil,
+                  alSeleccionar: (rol) =>
+                      unawaited(_seleccionarRol(perfil, rol)),
+                ),
+              ],
               const SizedBox(height: 14),
 
               Row(
@@ -1624,7 +1741,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral> {
         _construirTarjetaPermisoRol(
           categoria: 'Comunidad y Accesos',
           titulo: 'Gestión de Usuarios y Roles Institucionales',
-          descripcion: 'Administración de perfiles institucionales, asignación de roles (Usuario General, Personal Autorizado y Administrador) y estado de cuentas.',
+          descripcion: 'Administración de perfiles institucionales y asignación de personal autorizado. Los cambios administrativos requieren gobernanza.',
         ),
         const SizedBox(height: 12),
         _construirTarjetaPermisoRol(
