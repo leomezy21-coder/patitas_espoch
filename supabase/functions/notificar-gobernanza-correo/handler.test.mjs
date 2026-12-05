@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crearHandler, crearMensaje, enviarSMTP } from './handler.mjs';
+const fila={id_envio:'a0000000-0000-4000-8000-000000000001',id_solicitud:'b0000000-0000-4000-8000-000000000001',intento:1,correo:'ficticio@espoch.edu.ec',tipo:'destitucion',evento:'plazo_iniciado',fecha_limite:'2026-12-06T05:00:00Z'};
+const cfg={host:'smtp.gmail.com',port:'465',user:'prueba@gmail.com',pass:'ficticia'};
+const buenas=['220 ready','250-first\r\n250 OK','235 OK','250 OK','250 OK','354 go','250 accepted'];
+function mock(respuestas){const escritos=[];let i=0,cerrado=false;return {escritos,get cerrado(){return cerrado;},conectar:async()=>({read:async b=>{if(i>=respuestas.length)return null;const r=new TextEncoder().encode(respuestas[i++]+'\r\n');b.set(r);return r.length;},write:async b=>{escritos.push(new TextDecoder().decode(b));return b.length;},close:()=>{cerrado=true;}})};}
+test('fecha Ecuador, referencia y destinatario; contenido UTF-8',()=>{const msg=crearMensaje(fila,cfg.user);const b=msg.split('\r\n\r\n')[1].split('\r\n.')[0].replace(/\r\n/g,'');const texto=Buffer.from(b,'base64').toString('utf8');assert.match(texto,/Fecha límite \(Ecuador\)/);assert.match(texto,/b0000000/);assert.match(msg,/To: <ficticio@espoch.edu.ec>/);assert.throws(()=>crearMensaje({...fila,correo:'a@espoch.edu.ec\r\nBcc: b@x.com'},cfg.user));});
+test('250 aceptado y cierre',async()=>{const m=mock(buenas);assert.equal(await enviarSMTP(fila,cfg,m.conectar),'aceptado');assert.ok(m.cerrado);assert.match(m.escritos.join(''),/Message-ID: <a0000000/);});
+test('fallo temporal explicito',async()=>{assert.equal(await enviarSMTP(fila,cfg,mock([...buenas.slice(0,-1),'451 temporary']).conectar),'reintentar');});
+test('rechazo permanente',async()=>{assert.equal(await enviarSMTP(fila,cfg,mock([...buenas.slice(0,4),'550 denied']).conectar),'rechazado');});
+test('conexion perdida despues de DATA: incierto',async()=>{assert.equal(await enviarSMTP(fila,cfg,mock(buenas.slice(0,-1)).conectar),'incierto');});
+test('conexion perdida antes de DATA: reintentar',async()=>{assert.equal(await enviarSMTP(fila,cfg,mock(buenas.slice(0,2)).conectar),'reintentar');});
+test('sin destinatario no conecta',async()=>{assert.equal(await enviarSMTP({...fila,correo:null},cfg,async()=>{throw new Error('no llamar');}),'sin_destinatario');});
+const token='a'.repeat(64);const valores={GOBERNANZA_CRON_SECRET:token,GOBERNANZA_SMTP_HOST:cfg.host,GOBERNANZA_SMTP_PORT:cfg.port,GOBERNANZA_SMTP_USER:cfg.user,GOBERNANZA_SMTP_PASSWORD:cfg.pass};
+const req=t=>new Request('http://localhost/',{method:'POST',headers:t?{'x-patitas-gobernanza-secret':t}:{}});
+test('sin secreto no reclama cola',async()=>{const h=crearHandler({env:k=>valores[k],rpc:()=>assert.fail('rpc'),conectar:()=>assert.fail('conectar')});assert.equal((await h(req())).status,403);assert.equal((await h(req('b'.repeat(64)))).status,403);});
+test('SMTP incompleto no reclama cola',async()=>{const h=crearHandler({env:k=>k==='GOBERNANZA_SMTP_PASSWORD'?undefined:valores[k],rpc:()=>assert.fail('rpc')});assert.equal((await h(req(token))).status,503);});
+test('trabajador registra exactamente el intento reclamado',async()=>{const llamadas=[];const h=crearHandler({env:k=>valores[k],conectar:mock(buenas).conectar,rpc:async(n,p)=>{llamadas.push([n,p]);return n.startsWith('reclamar')?[fila]:true;}});const r=await h(req(token));assert.equal(r.status,200);assert.equal((await r.json()).aceptados,1);assert.deepEqual(llamadas[1],['finalizar_correo_gobernanza',{p_id:fila.id_envio,p_intento:1,p_resultado:'aceptado'}]);});
+test('fallo de registro devuelve 502, no vuelve a enviar',async()=>{const h=crearHandler({env:k=>valores[k],conectar:mock(buenas).conectar,rpc:async n=>n.startsWith('reclamar')?[fila]:false});const r=await h(req(token));assert.equal(r.status,502);assert.equal((await r.json()).errores_registro,1);});
