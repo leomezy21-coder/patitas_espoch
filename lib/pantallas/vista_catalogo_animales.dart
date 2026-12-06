@@ -4,6 +4,7 @@ import '../componentes/componentes_animales_patitas.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
+import '../tema/tema_patitas.dart';
 import 'pantalla_ficha_animal.dart';
 
 /// Catálogo remoto. Las muestras solo se usan cuando se inyectan expresamente en pruebas.
@@ -14,7 +15,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool soloActivos;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
-
+  final bool habilitarGestionArchivadas;
   const VistaCatalogoAnimales({
     super.key,
     this.animales,
@@ -23,6 +24,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.soloActivos = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
+    this.habilitarGestionArchivadas = false,
   });
 
   /// Criterio unico para el contador y el listado de "Fichas pendientes"
@@ -86,6 +88,18 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
   String _filtroEspecie = 'Todos';
   String _terminoBusqueda = '';
+  bool _mostrarArchivadas = false;
+
+  /// Comprueba que el catálogo permite la gestión administrativa
+  /// y que el usuario está utilizando el rol de administrador.
+  bool get _puedeGestionarArchivadas =>
+      widget.habilitarGestionArchivadas &&
+      widget.perfil?.activo == true &&
+      widget.perfil?.rolActivo == RolUsuario.administrador;
+
+  /// Evita mostrar archivadas cuando se cambia a otro rol.
+  bool get _consultandoArchivadas =>
+      _puedeGestionarArchivadas && _mostrarArchivadas;
 
   String _normalizarTexto(String valor) {
     return valor
@@ -100,6 +114,7 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   List<AnimalModelo> get _animalesBase {
+    // Registros pendientes de revisión administrativa.
     if (widget.soloRegistrosPendientesRevision) {
       return _todosLosAnimales
           .where(
@@ -107,14 +122,30 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           )
           .toList();
     }
+
+    // Fichas pendientes del personal autorizado.
     if (widget.soloFichasPendientesSalud) {
       return _todosLosAnimales
           .where(VistaCatalogoAnimales.esFichaPendientePersonalAutorizado)
           .toList();
     }
+
+    // Catálogo principal.
+    if (widget.habilitarGestionArchivadas) {
+      return _todosLosAnimales.where((animal) {
+        if (_consultandoArchivadas) {
+          return !animal.activo;
+        }
+
+        return animal.activo;
+      }).toList();
+    }
+
+    // Conserva el comportamiento de las demás pantallas.
     if (widget.soloActivos) {
       return _todosLosAnimales.where((animal) => animal.activo).toList();
     }
+
     return _todosLosAnimales;
   }
 
@@ -135,6 +166,42 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           ].any((valor) => _normalizarTexto(valor).contains(termino));
       return coincideEspecie && coincideTexto;
     }).toList();
+  }
+
+  @override
+  void didUpdateWidget(covariant VistaCatalogoAnimales oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final cambioPerfil =
+        oldWidget.perfil?.idUsuario != widget.perfil?.idUsuario ||
+        oldWidget.perfil?.rolActivo != widget.perfil?.rolActivo ||
+        oldWidget.perfil?.activo != widget.perfil?.activo;
+
+    final cambioModo =
+        oldWidget.habilitarGestionArchivadas !=
+            widget.habilitarGestionArchivadas ||
+        oldWidget.soloPropios != widget.soloPropios;
+
+    if (cambioPerfil || cambioModo) {
+      _consulta++;
+      _mostrarArchivadas = false;
+      _todosLosAnimales = widget.animales ?? const [];
+      _error = null;
+      _cargando = false;
+
+      if (widget.animales == null) {
+        _cargar();
+      }
+    } else if (oldWidget.animales != widget.animales) {
+      _consulta++;
+      _todosLosAnimales = widget.animales ?? const [];
+      _cargando = false;
+      _error = null;
+
+      if (widget.animales == null) {
+        _cargar();
+      }
+    }
   }
 
   @override
@@ -213,7 +280,7 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -252,10 +319,10 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
                     decoration: InputDecoration(
-                      labelText: 'Buscar por nombre, zona o rasgo',
+                      hintText: 'Buscar por nombre, zona o rasgo',
                       prefixIcon: const Icon(
                         Icons.search_rounded,
-                        color: ColoresAnimalesPatitas.naranja,
+                        color: TemaPatitas.colorNaranjaPrimario,
                       ),
                       suffixIcon: _controladorBusqueda.text.isEmpty
                           ? null
@@ -266,28 +333,35 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                             ),
                       filled: true,
                       fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(30),
                         borderSide: const BorderSide(
-                          color: ColoresAnimalesPatitas.borde,
+                          color: TemaPatitas.colorNaranjaPrimario,
                         ),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(30),
                         borderSide: const BorderSide(
-                          color: ColoresAnimalesPatitas.borde,
+                          color: TemaPatitas.colorNaranjaPrimario,
                         ),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(30),
                         borderSide: const BorderSide(
-                          color: ColoresAnimalesPatitas.naranja,
+                          color: TemaPatitas.colorNaranjaPrimario,
                           width: 2,
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 12),
+
+                  if (_puedeGestionarArchivadas) ...[
+                    _construirSelectorArchivadas(),
+                    const SizedBox(height: 12),
+                  ],
+
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -305,7 +379,11 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      '${animales.length} ${animales.length == 1 ? 'amigo encontrado' : 'amigos encontrados'}',
+                      _consultandoArchivadas
+                          ? '${animales.length} '
+                                '${animales.length == 1 ? 'ficha archivada' : 'fichas archivadas'}'
+                          : '${animales.length} '
+                                '${animales.length == 1 ? 'amigo encontrado' : 'amigos encontrados'}',
                       style: const TextStyle(
                         color: ColoresAnimalesPatitas.verde,
                         fontWeight: FontWeight.w700,
@@ -320,7 +398,7 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             SliverToBoxAdapter(child: _construirEstadoVacio())
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (contexto, indice) => _construirTarjeta(animales[indice]),
@@ -333,131 +411,263 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     );
   }
 
+  Widget _construirSelectorArchivadas() {
+    return Row(
+      children: [
+        Expanded(
+          child: _construirBotonEstadoArchivo(
+            etiqueta: 'Activas',
+            icono: Icons.folder_open_rounded,
+            archivadas: false,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _construirBotonEstadoArchivo(
+            etiqueta: 'Archivadas',
+            icono: Icons.archive_outlined,
+            archivadas: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _construirBotonEstadoArchivo({
+    required String etiqueta,
+    required IconData icono,
+    required bool archivadas,
+  }) {
+    final seleccionado = _consultandoArchivadas == archivadas;
+
+    return OutlinedButton.icon(
+      key: ValueKey(archivadas ? 'filtro_archivadas' : 'filtro_activas'),
+      onPressed: () {
+        if (!_puedeGestionarArchivadas) return;
+
+        FocusManager.instance.primaryFocus?.unfocus();
+
+        setState(() {
+          _mostrarArchivadas = archivadas;
+        });
+      },
+      icon: Icon(icono, size: 18),
+      label: Text(etiqueta),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: seleccionado
+            ? TemaPatitas.colorNaranjaPrimario
+            : const Color(0xFFFFF6E9),
+        foregroundColor: seleccionado
+            ? Colors.white
+            : TemaPatitas.colorMarronOscuro,
+        side: const BorderSide(color: Color(0xFFFFD2A8)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+
   Widget _construirFiltro(String etiqueta, IconData icono) {
     final seleccionado = _filtroEspecie == etiqueta;
+
+    final texto = switch (etiqueta) {
+      'Perros' => '🐶 Perros',
+      'Gatos' => '🐱 Gatos',
+      _ => '🐾 Todos',
+    };
+
     return ChoiceChip(
       key: ValueKey('filtro_$etiqueta'),
-      label: Text(etiqueta),
-      avatar: Icon(icono, size: 18),
+      label: Text(texto),
       selected: seleccionado,
-      onSelected: (_) => setState(() => _filtroEspecie = etiqueta),
-      selectedColor: ColoresAnimalesPatitas.naranja,
-      backgroundColor: Colors.white,
+      onSelected: (_) {
+        setState(() => _filtroEspecie = etiqueta);
+      },
+      selectedColor: TemaPatitas.colorNaranjaPrimario,
+      backgroundColor: const Color(0xFFFFF6E9),
       labelStyle: TextStyle(
-        color: seleccionado ? Colors.white : ColoresAnimalesPatitas.cafe,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
-      ),
-      iconTheme: IconThemeData(
-        color: seleccionado ? Colors.white : ColoresAnimalesPatitas.naranja,
+        color: seleccionado ? Colors.white : TemaPatitas.colorMarronOscuro,
       ),
       checkmarkColor: Colors.white,
-      side: BorderSide(
-        color: seleccionado
-            ? ColoresAnimalesPatitas.naranja
-            : ColoresAnimalesPatitas.borde,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      side: const BorderSide(color: Color(0xFFFFD2A8)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      visualDensity: VisualDensity.compact,
     );
   }
 
   Widget _construirTarjeta(AnimalModelo animal) {
     return Card(
       key: ValueKey('tarjeta_animal_${animal.id}'),
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
-      color: Colors.white,
+      color: Colors.white.withValues(alpha: 0.97),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: ColoresAnimalesPatitas.borde),
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: Color(0xFFFFBD8E)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _abrirFicha(animal),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(11),
           child: LayoutBuilder(
             builder: (contexto, limites) {
               final datos = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    textoAnimalVisible(animal.nombre),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      color: ColoresAnimalesPatitas.cafe,
-                      fontWeight: FontWeight.w800,
+                  // Nombre y estado del animal.
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          textoAnimalVisible(animal.nombre),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: TemaPatitas.colorMarronOscuro,
+                          ),
+                        ),
+                        InsigniaEstadoAnimal(animal: animal),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      EtiquetaAnimalPatitas(
-                        texto: textoAnimalVisible(animal.especie),
-                      ),
-                      if (!animal.activo)
-                        const EtiquetaAnimalPatitas(texto: 'Ficha inactiva'),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  InsigniaEstadoAnimal(animal: animal),
-                  const SizedBox(height: 9),
+
+                  const SizedBox(height: 3),
+
+                  // Especie del animal.
                   Text(
-                    textoAnimalVisible(animal.zonaHabitual),
+                    textoAnimalVisible(animal.especie),
                     style: const TextStyle(
                       fontSize: 12,
-                      height: 1.4,
-                      color: ColoresAnimalesPatitas.texto,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 9),
-                  const Row(
+
+                  if (!animal.activo) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECE8E3),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.archive_outlined,
+                            size: 14,
+                            color: Color(0xFF68615B),
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Ficha inactiva',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF68615B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 5),
+
+                  // Zona habitual.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const Icon(
+                        Icons.location_on_outlined,
+                        size: 14,
+                        color: TemaPatitas.colorNaranjaPrimario,
+                      ),
+                      const SizedBox(width: 3),
                       Expanded(
                         child: Text(
-                          'Conocer su ficha',
-                          style: TextStyle(
-                            fontSize: 12,
+                          textoAnimalVisible(animal.zonaHabitual),
+                          style: const TextStyle(
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: ColoresAnimalesPatitas.verde,
                           ),
                         ),
                       ),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 18,
-                        color: ColoresAnimalesPatitas.verde,
-                      ),
                     ],
+                  ),
+
+                  const SizedBox(height: 5),
+
+                  // Botón para consultar la ficha.
+                  OutlinedButton.icon(
+                    onPressed: () => _abrirFicha(animal),
+                    icon: const Icon(
+                      Icons.find_in_page_outlined,
+                      size: 15,
+                      color: TemaPatitas.colorNaranjaPrimario,
+                    ),
+                    label: const Text('Conocer su ficha'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFF0DF),
+                      foregroundColor: TemaPatitas.colorMarronOscuro,
+                      side: const BorderSide(color: Color(0xFFFFD0A2)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      minimumSize: const Size(0, 32),
+                    ),
                   ),
                 ],
               );
+
+              final fotografia = ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 83,
+                  height: 76,
+                  child: FotografiaAnimalPatitas(animal: animal),
+                ),
+              );
+
+              // Adaptación a pantallas pequeñas y texto ampliado.
               final apilado =
                   limites.maxWidth < 270 ||
                   MediaQuery.textScalerOf(contexto).scale(14) > 21;
+
               if (apilado) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 100,
-                      child: FotografiaAnimalPatitas(animal: animal),
-                    ),
-                    const SizedBox(height: 12),
-                    datos,
-                  ],
+                  children: [fotografia, const SizedBox(height: 10), datos],
                 );
               }
+
               return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  SizedBox(
-                    width: 90,
-                    child: FotografiaAnimalPatitas(animal: animal),
-                  ),
-                  const SizedBox(width: 14),
+                  fotografia,
+                  const SizedBox(width: 10),
                   Expanded(child: datos),
                 ],
               );
@@ -495,7 +705,9 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             ),
             const SizedBox(height: 12),
             Text(
-              sinPendientesRevision
+              _consultandoArchivadas && !hayFiltrosActivos
+                  ? 'No hay fichas archivadas'
+                  : sinPendientesRevision
                   ? 'No hay registros pendientes de revisión'
                   : sinPendientesSalud
                   ? 'No hay fichas pendientes por completar'
@@ -509,7 +721,9 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             ),
             const SizedBox(height: 8),
             Text(
-              sinPendientesRevision && !hayFiltrosActivos
+              _consultandoArchivadas && !hayFiltrosActivos
+                  ? 'Las fichas que archives aparecerán en esta sección.'
+                  : sinPendientesRevision && !hayFiltrosActivos
                   ? 'Todos los registros básicos de animales ya fueron revisados.'
                   : sinPendientesSalud && !hayFiltrosActivos
                   ? 'Todas las fichas activas ya cuentan con vacunación y comportamiento registrados.'

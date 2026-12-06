@@ -1284,7 +1284,11 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
               }
             : null,
       ),
-      VistaCatalogoAnimales(perfil: perfil, soloActivos: true),
+      VistaCatalogoAnimales(
+        perfil: perfil,
+        soloActivos: true,
+        habilitarGestionArchivadas: true,
+      ),
       VistaMapaCampus(perfil: perfil),
       _construirVistaPerfilUsuario(perfil),
     ];
