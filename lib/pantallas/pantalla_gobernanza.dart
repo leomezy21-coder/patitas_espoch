@@ -9,11 +9,13 @@ class PantallaGobernanza extends StatefulWidget {
   final UsuarioAdministracionModelo? objetivo;
   final ServicioGobernanza servicio;
   final String? idAdministrador;
+  final Future<void> Function()? alRevisarPerfil;
   const PantallaGobernanza({
     super.key,
     this.objetivo,
     this.servicio = const ServicioGobernanza(),
     this.idAdministrador,
+    this.alRevisarPerfil,
   });
 
   @override
@@ -158,6 +160,13 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
       // Incluso ante una respuesta incierta, volver a verificar el perfil.
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(mensaje)));
+      final revisar = widget.alRevisarPerfil;
+      if (revisar != null) {
+        // El propietario de la navegacion vuelve a verificar el rol real y
+        // cierra las rutas administrativas. No hacer un segundo pop aqui.
+        await revisar();
+        return;
+      }
       Navigator.of(context).pop(true);
       return;
     }

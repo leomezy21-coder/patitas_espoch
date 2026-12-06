@@ -8,7 +8,12 @@ import 'pantalla_gobernanza.dart';
 
 class PantallaAsignacionRoles extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
-  const PantallaAsignacionRoles({super.key, required this.perfil});
+  final Future<void> Function()? alRevisarPerfil;
+  const PantallaAsignacionRoles({
+    super.key,
+    required this.perfil,
+    this.alRevisarPerfil,
+  });
   @override
   State<PantallaAsignacionRoles> createState() =>
       _PantallaAsignacionRolesEstado();
@@ -157,6 +162,7 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
         builder: (_) => PantallaGobernanza(
           objetivo: objetivo,
           idAdministrador: widget.perfil.idUsuario,
+          alRevisarPerfil: widget.alRevisarPerfil,
         ),
       ),
     );

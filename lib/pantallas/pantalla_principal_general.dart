@@ -151,6 +151,26 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
   /// Consulta el servidor sin mantener permisos provisionales mientras se verifica.
   Future<void> _cargarPerfilUsuario() => _verificarPerfil();
 
+  Future<void> _volverDeGobernanza() async {
+    if (!mounted || _cerrandoSesion) return;
+    // Una consulta anterior puede contener el rol previo a la renuncia.
+    final pendiente = _finVerificacionPerfil;
+    if (pendiente != null) await pendiente.future;
+    if (!mounted || _cerrandoSesion) return;
+    final rutaPrincipal = ModalRoute.of(context);
+    setState(() => _indicePestana = 0);
+    await _verificarPerfil();
+    if (!mounted || _cerrandoSesion) return;
+    // La verificacion ya cierra rutas si cambian los permisos. Si el rol
+    // no cambio, regresar igualmente a Inicio con el perfil verificado.
+    if (rutaPrincipal != null &&
+        rutaPrincipal.isActive &&
+        !rutaPrincipal.isCurrent) {
+      Navigator.of(context)
+          .popUntil((ruta) => ruta == rutaPrincipal || ruta.isFirst);
+    }
+  }
+
   Future<void> _seleccionarRol(
     PerfilUsuarioModelo perfil,
     RolUsuario rol,
@@ -1276,6 +1296,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
           });
         },
         alAbrirPerfilYRol: () => _mostrarDialogoPerfilYRol(perfil),
+        alRevisarPerfil: _volverDeGobernanza,
         alAbrirModuloRol: tienePestanaRol
             ? () {
                 setState(() {
@@ -1959,12 +1980,14 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
           onPressed: () async {
             final revisarPerfil = await Navigator.of(context).push<bool>(
               MaterialPageRoute<bool>(
-                builder: (_) =>
-                    PantallaAsignacionRoles(perfil: _resultadoPerfil!.perfil!),
+                builder: (_) => PantallaAsignacionRoles(
+                  perfil: _resultadoPerfil!.perfil!,
+                  alRevisarPerfil: _volverDeGobernanza,
+                ),
               ),
             );
             if (mounted && revisarPerfil == true) {
-              await _cargarPerfilUsuario();
+              await _volverDeGobernanza();
             }
           },
           icon: const Icon(Icons.manage_accounts_outlined),

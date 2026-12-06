@@ -43,6 +43,7 @@ class VistaInicioComunidad extends StatelessWidget {
   final VoidCallback alAbrirMapa;
   final VoidCallback alAbrirPerfilYRol;
   final VoidCallback? alAbrirModuloRol;
+  final Future<void> Function()? alRevisarPerfil;
 
   const VistaInicioComunidad({
     super.key,
@@ -52,6 +53,7 @@ class VistaInicioComunidad extends StatelessWidget {
     required this.alAbrirMapa,
     required this.alAbrirPerfilYRol,
     this.alAbrirModuloRol,
+    this.alRevisarPerfil,
   });
 
   /// El registro basico esta habilitado para los tres roles activos.
@@ -122,6 +124,7 @@ class VistaInicioComunidad extends StatelessWidget {
               if (esAdministrador) ...[
                 _PanelInicioAdministrador(
                   perfil: perfil,
+                  alRevisarPerfil: alRevisarPerfil,
                   alAbrirMapa: alAbrirMapa,
                   alAbrirRegistroAvistamiento: () =>
                       _abrirRegistroAvistamiento(context),
@@ -1044,6 +1047,7 @@ class _PanelInicioPersonalAutorizadoEstado
 ///   - "Reevaluaciones"
 class _PanelInicioAdministrador extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
+  final Future<void> Function()? alRevisarPerfil;
   final VoidCallback alAbrirMapa;
   final VoidCallback alAbrirRegistroAvistamiento;
   final VoidCallback alAbrirRegistroIncidencia;
@@ -1052,6 +1056,7 @@ class _PanelInicioAdministrador extends StatefulWidget {
 
   const _PanelInicioAdministrador({
     required this.perfil,
+    this.alRevisarPerfil,
     required this.alAbrirMapa,
     required this.alAbrirRegistroAvistamiento,
     required this.alAbrirRegistroIncidencia,
@@ -1135,7 +1140,9 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
       if (!mounted || consultaActual != _idConsultaAnimales) return;
       setState(() {
         _fichasPendientes = lista
-            .where(VistaCatalogoAnimales.esRegistroPendienteRevisionAdministrativa)
+            .where(
+              VistaCatalogoAnimales.esRegistroPendienteRevisionAdministrativa,
+            )
             .length;
         _proximasVacunas = DosisVacunaPendiente.extraerDeAnimales(lista).length;
         _cargandoAnimales = false;
@@ -1341,12 +1348,16 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                 borderRadius: BorderRadius.circular(18),
                 onTap: !widget.perfil.activo
                     ? null
-                    : () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              PantallaAsignacionRoles(perfil: widget.perfil),
-                        ),
-                      ),
+                    : () async {
+                        await Navigator.of(context).push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => PantallaAsignacionRoles(
+                              perfil: widget.perfil,
+                              alRevisarPerfil: widget.alRevisarPerfil,
+                            ),
+                          ),
+                        );
+                      },
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 80),
                   child: ExcludeSemantics(
@@ -1654,10 +1665,7 @@ class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           onTap: habilitada ? alPresionar : null,
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
                 Container(
