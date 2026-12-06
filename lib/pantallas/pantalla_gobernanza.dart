@@ -8,10 +8,12 @@ import '../tema/tema_patitas.dart';
 class PantallaGobernanza extends StatefulWidget {
   final UsuarioAdministracionModelo? objetivo;
   final ServicioGobernanza servicio;
+  final String? idAdministrador;
   const PantallaGobernanza({
     super.key,
     this.objetivo,
     this.servicio = const ServicioGobernanza(),
+    this.idAdministrador,
   });
 
   @override
@@ -114,6 +116,64 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
         motivo: motivo,
       );
       return 'Solicitud registrada. Consulta el estado y los plazos.';
+    });
+  }
+
+  Future<void> _individual({
+    required String tipo,
+    required String afectado,
+    required String nombre,
+  }) async {
+    if (_ocupado) return;
+    final renuncia = tipo == 'renuncia';
+    final datos = await showDialog<({String motivo, String contrasena})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DialogoIdentidad(renuncia: renuncia, nombre: nombre),
+    );
+    if (!mounted || datos == null || _ocupado) return;
+    final referencia = ServicioGobernanza.nuevoIdOperacion();
+    if (renuncia) {
+      setState(() {
+        _ocupado = true;
+        _aviso = null;
+        _error = null;
+      });
+      String mensaje;
+      try {
+        await widget.servicio.ejecutarIndividual(
+          idOperacion: referencia,
+          afectado: afectado,
+          tipo: tipo,
+          motivo: datos.motivo,
+          contrasena: datos.contrasena,
+        );
+        mensaje = 'Renuncia ejecutada. Se conservan tus demás roles.';
+      } catch (error) {
+        mensaje =
+            '${ServicioGobernanza.mensajeError(error)} Referencia: $referencia';
+      }
+      if (!mounted) return;
+      setState(() => _ocupado = false);
+      // Incluso ante una respuesta incierta, volver a verificar el perfil.
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(mensaje)));
+      Navigator.of(context).pop(true);
+      return;
+    }
+    await _operar(() async {
+      try {
+        await widget.servicio.ejecutarIndividual(
+          idOperacion: referencia,
+          afectado: afectado,
+          tipo: tipo,
+          motivo: datos.motivo,
+          contrasena: datos.contrasena,
+        );
+        return 'Nombramiento ejecutado. El usuario conserva sus roles anteriores.';
+      } catch (error) {
+        return '${ServicioGobernanza.mensajeError(error)} Referencia: $referencia';
+      }
     });
   }
 
@@ -293,6 +353,26 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
                       const Text(
                         'Existe una solicitud abierta. Espera su resolución.',
                       ),
+                    if (admin &&
+                        objetivo == null &&
+                        widget.idAdministrador != null) ...[
+                      OutlinedButton.icon(
+                        key: const ValueKey('renunciar_administrador'),
+                        onPressed: colectivo && !abierta && !_ocupado
+                            ? () => _individual(
+                                tipo: 'renuncia',
+                                afectado: widget.idAdministrador!,
+                                nombre: 'Tu cuenta',
+                              )
+                            : null,
+                        icon: const Icon(Icons.exit_to_app),
+                        label: const Text('Renunciar al rol de administrador'),
+                      ),
+                      if (!colectivo)
+                        const Text(
+                          'El último administrador activo no puede renunciar.',
+                        ),
+                    ],
                     if (objetivo != null && admin)
                       Card(
                         child: Padding(
@@ -307,22 +387,43 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
                                 ),
                               ),
                               Text(objetivo.correo),
-                              if (!colectivo)
+                              if (colectivo)
+                                FilledButton(
+                                  onPressed: !abierta && !_ocupado
+                                      ? () => _crear(objetivo)
+                                      : null,
+                                  child: Text(
+                                    objetivo.rolesAsignados.contains(
+                                          RolUsuario.administrador,
+                                        )
+                                        ? 'Solicitar destitución'
+                                        : 'Solicitar nombramiento',
+                                  ),
+                                )
+                              else if (total == 1 &&
+                                  !objetivo.rolesAsignados.contains(
+                                    RolUsuario.administrador,
+                                  )) ...[
                                 const Text(
-                                  'El procedimiento colectivo requiere dos o más administradores.',
+                                  'Como administrador único puedes nombrar a otro mediante verificación de identidad.',
                                 ),
-                              FilledButton(
-                                onPressed: colectivo && !abierta && !_ocupado
-                                    ? () => _crear(objetivo)
-                                    : null,
-                                child: Text(
-                                  objetivo.rolesAsignados.contains(
-                                        RolUsuario.administrador,
-                                      )
-                                      ? 'Solicitar destitución'
-                                      : 'Solicitar nombramiento',
+                                FilledButton(
+                                  key: const ValueKey(
+                                    'nombramiento_administrador_unico',
+                                  ),
+                                  onPressed: !abierta && !_ocupado
+                                      ? () => _individual(
+                                          tipo: 'nombramiento',
+                                          afectado: objetivo.idUsuario,
+                                          nombre: objetivo.correo,
+                                        )
+                                      : null,
+                                  child: const Text('Nombrar administrador'),
                                 ),
-                              ),
+                              ] else
+                                const Text(
+                                  'No hay un procedimiento disponible para esta cuenta.',
+                                ),
                             ],
                           ),
                         ),
@@ -418,6 +519,92 @@ class _DialogoMotivoEstado extends State<_DialogoMotivo> {
             ? null
             : () => Navigator.pop(context, _motivo.text.trim()),
         child: const Text('Confirmar solicitud'),
+      ),
+    ],
+  );
+}
+
+class _DialogoIdentidad extends StatefulWidget {
+  final bool renuncia;
+  final String nombre;
+  const _DialogoIdentidad({required this.renuncia, required this.nombre});
+  @override
+  State<_DialogoIdentidad> createState() => _DialogoIdentidadEstado();
+}
+
+class _DialogoIdentidadEstado extends State<_DialogoIdentidad> {
+  final _motivo = TextEditingController();
+  final _contrasena = TextEditingController();
+  bool _confirmado = false;
+  @override
+  void dispose() {
+    _contrasena.clear();
+    _contrasena.dispose();
+    _motivo.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(
+      widget.renuncia
+          ? 'Renunciar al rol de administrador'
+          : 'Nombrar administrador',
+    ),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.renuncia
+                ? 'Perderás los permisos administrativos y pasarás a Usuario General. Conservarás tus otros roles.'
+                : 'Se concederá el rol administrativo a ${widget.nombre}, conservando sus demás roles.',
+          ),
+          TextField(
+            controller: _motivo,
+            maxLength: 2000,
+            minLines: 2,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Motivo obligatorio'),
+          ),
+          TextField(
+            controller: _contrasena,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: 1024,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Tu contraseña actual',
+              counterText: '',
+            ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _confirmado,
+            onChanged: (valor) => setState(() => _confirmado = valor ?? false),
+            title: const Text('Confirmo esta operación administrativa'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed:
+            !_confirmado ||
+                _motivo.text.trim().isEmpty ||
+                _contrasena.text.isEmpty
+            ? null
+            : () => Navigator.pop(context, (
+                motivo: _motivo.text.trim(),
+                contrasena: _contrasena.text,
+              )),
+        child: const Text('Verificar y ejecutar'),
       ),
     ],
   );

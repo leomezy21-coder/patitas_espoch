@@ -152,12 +152,20 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
 
   Future<void> _abrirGobernanza({UsuarioAdministracionModelo? objetivo}) async {
     if (!_autorizado || _guardando || _cargando) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PantallaGobernanza(objetivo: objetivo),
+    final revisarPerfil = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PantallaGobernanza(
+          objetivo: objetivo,
+          idAdministrador: widget.perfil.idUsuario,
+        ),
       ),
     );
-    if (mounted) await _cargar();
+    if (!mounted) return;
+    if (revisarPerfil == true) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    await _cargar();
   }
 
   @override

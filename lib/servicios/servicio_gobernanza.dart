@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'configuracion_supabase.dart';
@@ -70,7 +72,93 @@ class ServicioGobernanza {
     return datos;
   }
 
+  // UUID v4 local; no se almacena la contraseña ni se cambia la sesión de Flutter.
+  static String nuevoIdOperacion() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<void> ejecutarIndividual({
+    required String idOperacion,
+    required String afectado,
+    required String tipo,
+    required String motivo,
+    required String contrasena,
+  }) async {
+    if (!['renuncia', 'nombramiento'].contains(tipo) ||
+        motivo.trim().isEmpty ||
+        motivo.trim().length > 2000 ||
+        contrasena.isEmpty ||
+        contrasena.length > 1024) {
+      throw const FormatException('Datos de operación inválidos.');
+    }
+    if (!ConfiguracionSupabase.estaInicializado) {
+      throw StateError('Servidor no conectado');
+    }
+    final cliente = Supabase.instance.client;
+    final sesion = cliente.auth.currentSession;
+    if (sesion == null) throw StateError('Sesión requerida');
+    try {
+      final resultado = await cliente.functions.invoke(
+        'gobernanza-identidad',
+        headers: {'Authorization': 'Bearer ${sesion.accessToken}'},
+        body: {
+          'id_operacion': idOperacion,
+          'id_afectado': afectado,
+          'tipo': tipo,
+          'motivo': motivo.trim(),
+          'contrasena': contrasena,
+        },
+      );
+      final datos = resultado.data;
+      if (resultado.status != 200 ||
+          datos is! Map ||
+          datos['id_operacion'] != idOperacion ||
+          datos['estado'] != 'ejecutada') {
+        throw StateError('Resultado no confirmado');
+      }
+    } catch (_) {
+      // Una respuesta perdida no demuestra que la operación haya fallado.
+      // Consultar por la misma referencia; no volver a invocar automáticamente.
+      final comprobacion = await _rpc('consultar_gobernanza', {
+        'p_id': idOperacion,
+        'p_limite': 1,
+        'p_desplazamiento': 0,
+      });
+      if (comprobacion is Map && comprobacion['solicitudes'] is List) {
+        final filas = comprobacion['solicitudes'] as List;
+        if (filas.any(
+          (fila) =>
+              fila is Map &&
+              fila['id_solicitud'] == idOperacion &&
+              fila['estado'] == 'ejecutada' &&
+              fila['tipo'] == tipo &&
+              fila['id_afectado'] == afectado,
+        )) {
+          return;
+        }
+      }
+      rethrow;
+    }
+  }
+
   static String mensajeError(Object error) {
+    if (error is FunctionException) {
+      switch (error.status) {
+        case 401:
+          return 'No se pudo verificar la contraseña o la sesión.';
+        case 403:
+          return 'No tienes autorización para esta operación.';
+        case 409:
+          return 'La operación no está permitida por las reglas de gobernanza.';
+        case 429:
+          return 'Demasiados intentos. Reintenta más tarde.';
+      }
+    }
     if (error is PostgrestException) {
       switch (error.code) {
         case '42501':

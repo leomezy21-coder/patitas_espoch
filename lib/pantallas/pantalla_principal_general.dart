@@ -1952,12 +1952,17 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
         ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  PantallaAsignacionRoles(perfil: _resultadoPerfil!.perfil!),
-            ),
-          ),
+          onPressed: () async {
+            final revisarPerfil = await Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
+                builder: (_) =>
+                    PantallaAsignacionRoles(perfil: _resultadoPerfil!.perfil!),
+              ),
+            );
+            if (mounted && revisarPerfil == true) {
+              await _cargarPerfilUsuario();
+            }
+          },
           icon: const Icon(Icons.manage_accounts_outlined),
           label: const Text('Asignación de roles'),
         ),
