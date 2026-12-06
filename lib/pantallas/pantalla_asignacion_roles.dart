@@ -4,6 +4,7 @@ import '../modelos/perfil_usuario_modelo.dart';
 import '../modelos/usuario_administracion_modelo.dart';
 import '../servicios/servicio_roles.dart';
 import '../tema/tema_patitas.dart';
+import 'pantalla_gobernanza.dart';
 
 class PantallaAsignacionRoles extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
@@ -149,6 +150,16 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
     await _cargar();
   }
 
+  Future<void> _abrirGobernanza({UsuarioAdministracionModelo? objetivo}) async {
+    if (!_autorizado || _guardando || _cargando) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PantallaGobernanza(objetivo: objetivo),
+      ),
+    );
+    if (mounted) await _cargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -159,6 +170,17 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
           title: const Text('Asignación de roles'),
           backgroundColor: TemaPatitas.colorCremaFondo,
           foregroundColor: TemaPatitas.colorMarronOscuro,
+          actions: [
+            if (_autorizado)
+              IconButton(
+                key: const ValueKey('abrir_solicitudes_administrativas'),
+                tooltip: 'Solicitudes administrativas',
+                onPressed: _guardando || _cargando
+                    ? null
+                    : () => _abrirGobernanza(),
+                icon: const Icon(Icons.fact_check_outlined),
+              ),
+          ],
         ),
         body: !_autorizado
             ? const Center(
@@ -445,6 +467,17 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                     : 'Agregar Personal Autorizado',
               ),
             ),
+            if (!propio && usuario.activo && usuario.tieneDatosMultirrol)
+              OutlinedButton.icon(
+                key: ValueKey('gobernanza_${usuario.idUsuario}'),
+                onPressed: _autorizado && !_guardando && !_cargando
+                    ? () => _abrirGobernanza(objetivo: usuario)
+                    : null,
+                icon: const Icon(Icons.gavel_outlined),
+                label: Text(
+                  esAdmin ? 'Solicitar destitución' : 'Solicitar nombramiento',
+                ),
+              ),
           ],
         ),
       ),
