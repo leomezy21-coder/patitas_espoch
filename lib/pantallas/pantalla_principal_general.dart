@@ -12,6 +12,7 @@ import 'vista_mapa_campus.dart';
 import 'pantalla_reportes_animales.dart';
 import 'pantalla_asignacion_roles.dart';
 import 'pantalla_gestion_incidencias.dart';
+import 'pantalla_gobernanza.dart';
 import 'pantalla_proximas_vacunas.dart';
 //notificacion push
 import '../servicios/servicio_notificaciones.dart';
@@ -140,7 +141,12 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => PantallaGestionIncidencias(perfil: perfil),
+          builder: (_) => aviso.evento == 'gobernanza'
+              ? PantallaGobernanza(
+                  idAdministrador: perfil.idUsuario,
+                  alRevisarPerfil: _volverDeGobernanza,
+                )
+              : PantallaGestionIncidencias(perfil: perfil),
         ),
       );
     } finally {
