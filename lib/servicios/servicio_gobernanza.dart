@@ -34,12 +34,16 @@ class ServicioGobernanza {
     return Map<String, dynamic>.from(datos);
   }
 
+  // PostgreSQL no admite el carácter NUL dentro de un texto.
+  static String normalizarMotivo(String motivo) =>
+      motivo.replaceAll('\u0000', '').trim();
+
   Future<void> crear({
     required String afectado,
     required String tipo,
     required String motivo,
   }) async {
-    final limpio = motivo.trim();
+    final limpio = normalizarMotivo(motivo);
     if (!['nombramiento', 'destitucion'].contains(tipo) ||
         limpio.isEmpty ||
         limpio.length > 2000) {
@@ -89,9 +93,10 @@ class ServicioGobernanza {
     required String motivo,
     required String contrasena,
   }) async {
+    final limpio = normalizarMotivo(motivo);
     if (!['renuncia', 'nombramiento'].contains(tipo) ||
-        motivo.trim().isEmpty ||
-        motivo.trim().length > 2000 ||
+        limpio.isEmpty ||
+        limpio.length > 2000 ||
         contrasena.isEmpty ||
         contrasena.length > 1024) {
       throw const FormatException('Datos de operación inválidos.');
@@ -110,7 +115,7 @@ class ServicioGobernanza {
           'id_operacion': idOperacion,
           'id_afectado': afectado,
           'tipo': tipo,
-          'motivo': motivo.trim(),
+          'motivo': limpio,
           'contrasena': contrasena,
         },
       );

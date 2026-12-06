@@ -22,7 +22,9 @@ export function crearHandler({url, anon, service, fetcher=fetch}) {
     if (!match) return response(401,{error:'Sesión requerida.'});
     let body;
     try { const raw=await req.text(); if(raw.length>16000) return response(413,{error:'Solicitud demasiado grande.'}); body=JSON.parse(raw); } catch { return response(400,{error:'Solicitud inválida.'}); }
-    if (!body || typeof body !== 'object' || !uuid(body.id_operacion) || !uuid(body.id_afectado) || !['renuncia','nombramiento'].includes(body.tipo) || typeof body.motivo!=='string' || !body.motivo.trim() || body.motivo.trim().length>2000 || typeof body.contrasena!=='string' || !body.contrasena || body.contrasena.length>1024) return response(400,{error:'Datos de operación inválidos.'});
+    // PostgreSQL no admite NUL en text. Normalizar solo el motivo, nunca la contraseña.
+    const motivo = typeof body?.motivo === 'string' ? body.motivo.replace(/\u0000/g, '').trim() : '';
+    if (!body || typeof body !== 'object' || !uuid(body.id_operacion) || !uuid(body.id_afectado) || !['renuncia','nombramiento'].includes(body.tipo) || !motivo || motivo.length>2000 || typeof body.contrasena!=='string' || !body.contrasena || body.contrasena.length>1024) return response(400,{error:'Datos de operación inválidos.'});
     let temporal;
     let salida;
     try {
@@ -51,7 +53,7 @@ export function crearHandler({url, anon, service, fetcher=fetch}) {
       if (nueva.sub!==user.id || data.user?.id!==user.id || !Array.isArray(nueva.amr) || !nueva.amr.some(a=>a.method==='password')) { salida=response(403,{error:'Identidad no confirmada.'}); }
       else {
         const op=await call('/rest/v1/rpc/ejecutar_gobernanza_identidad_servidor',service,service,{
-          p_id:body.id_operacion,p_actor:user.id,p_afectado:body.id_afectado,p_tipo:body.tipo,p_motivo:body.motivo.trim(),p_sesion_actual:original.session_id,p_sesion_verificada:nueva.session_id,
+          p_id:body.id_operacion,p_actor:user.id,p_afectado:body.id_afectado,p_tipo:body.tipo,p_motivo:motivo,p_sesion_actual:original.session_id,p_sesion_verificada:nueva.session_id,
         });
         if (!op.ok) {
           const err=await op.json().catch(()=>({}));
