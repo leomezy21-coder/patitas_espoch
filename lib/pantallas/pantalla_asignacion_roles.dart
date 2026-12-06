@@ -217,20 +217,54 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 600),
                         child: ListView(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                           children: [
-                            const Text(
-                              'Usuarios institucionales',
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(2, 2, 2, 4),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 46,
+                                    height: 46,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFDFB8),
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
+                                    child: const Icon(
+                                      Icons.manage_accounts_outlined,
+                                      color: Color(0xFFB64D0C),
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Usuarios institucionales',
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF342C26),
+                                          ),
+                                        ),
+                                        SizedBox(height: 3),
+                                        Text(
+                                          'Administra los roles asignados.',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: Color(0xFF615A50),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Busca por correo y consulta los roles asignados. Usuario General es obligatorio. Solo puedes agregar o retirar Personal Autorizado de otras cuentas no administrativas.',
-                            ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 12),
                             TextField(
                               controller: _busqueda,
                               enabled: !_guardando,
@@ -241,6 +275,13 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                               onSubmitted: (_) => _buscar(),
                               decoration: InputDecoration(
                                 labelText: 'Buscar por correo institucional',
+                                counterText: '',
+                                filled: true,
+                                fillColor: const Color(0xFFFFFAF1),
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                                 suffixIcon: IconButton(
                                   tooltip: 'Buscar usuarios',
                                   onPressed: _guardando ? null : _buscar,
@@ -336,10 +377,40 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
         : usuario.rol == RolUsuario.personalAutorizado
         ? TemaPatitas.colorVerdeEsmeralda
         : TemaPatitas.colorMarronOscuro;
+    // El color representa los permisos asignados, no solo el rol en uso.
+    final fondoTarjeta = esAdmin
+        ? const Color(0xFFF1F5F9)
+        : tienePersonal
+        ? const Color(0xFFF0F7EC)
+        : const Color(0xFFFFF6E8);
+    final bordeTarjeta = esAdmin
+        ? const Color(0xFFB7CADC)
+        : tienePersonal
+        ? const Color(0xFFB6D2B8)
+        : const Color(0xFFF0C49C);
+    final fondoIcono = esAdmin
+        ? const Color(0xFFD9E8F3)
+        : tienePersonal
+        ? const Color(0xFFD8EAD6)
+        : const Color(0xFFFFDFB8);
+    final tintaCategoria = esAdmin
+        ? const Color(0xFF315B80)
+        : tienePersonal
+        ? const Color(0xFF256449)
+        : const Color(0xFF85461F);
+    final fondoRolActivo = usuario.rol == RolUsuario.administrador
+        ? const Color(0xFFD9E8F3)
+        : usuario.rol == RolUsuario.personalAutorizado
+        ? const Color(0xFFD8EAD6)
+        : const Color(0xFFF8E6CE);
     return Card(
-      color: usuario.activo ? const Color(0xFFE4D0B9) : const Color(0xFFEEEAE4),
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      color: usuario.activo ? fondoTarjeta : const Color(0xFFEEEAE4),
+      elevation: 1,
+      shadowColor: const Color(0x185A4028),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: bordeTarjeta),
+      ),
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -349,15 +420,17 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Image.asset(
-                  'assets/imagenes/administrador/avatar_usuario.png',
-                  width: 34,
-                  height: 34,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, error, traza) => const Icon(
-                    Icons.account_circle,
-                    size: 34,
-                    color: TemaPatitas.colorMarronOscuro,
+                CircleAvatar(
+                  radius: 19,
+                  backgroundColor: fondoIcono,
+                  foregroundColor: tintaCategoria,
+                  child: Icon(
+                    esAdmin
+                        ? Icons.admin_panel_settings_outlined
+                        : tienePersonal
+                        ? Icons.badge_outlined
+                        : Icons.person_outline,
+                    size: 21,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -368,7 +441,7 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                       Text(
                         usuario.nombreVisible,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: TemaPatitas.colorMarronOscuro,
                         ),
@@ -376,7 +449,10 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                       Text(
                         usuario.correo,
                         softWrap: true,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF655D55),
+                        ),
                       ),
                       if (propio)
                         const Text('Tu cuenta', style: TextStyle(fontSize: 12))
@@ -404,8 +480,8 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: colorRol.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
+                    color: fondoRolActivo,
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     'Rol activo: ${usuario.rol.etiquetaVisible}',
@@ -422,7 +498,11 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
             if (usuario.tieneDatosMultirrol) ...[
               const Text(
                 'Roles asignados:',
-                style: TextStyle(fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  color: Color(0xFF655D55),
+                ),
               ),
               Wrap(
                 spacing: 6,
@@ -444,7 +524,20 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                             ? 'Usuario General (obligatorio)'
                             : rol.etiquetaVisible,
                       ),
-                      backgroundColor: TemaPatitas.colorSuperficie,
+                      labelStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      backgroundColor: rol == RolUsuario.administrador
+                          ? const Color(0xFFE1EAF3)
+                          : rol == RolUsuario.personalAutorizado
+                          ? const Color(0xFFDBEDDD)
+                          : const Color(0xFFF5E8D5),
                     ),
                 ],
               ),
@@ -457,41 +550,100 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                 'Cuenta administrativa protegida. Los cambios requieren gobernanza administrativa.',
               ),
             const SizedBox(height: 8),
-            OutlinedButton(
-              key: ValueKey('cambiar_rol_${usuario.idUsuario}'),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: TemaPatitas.colorNaranjaPrimario,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: const Color(0xFFF1E5D6),
-                minimumSize: const Size(112, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-                side: BorderSide.none,
-              ),
-              onPressed: habilitado ? () => _editar(usuario) : null,
-              child: Text(
-                tienePersonal
-                    ? 'Retirar Personal Autorizado'
-                    : 'Agregar Personal Autorizado',
-              ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final tieneAccion =
+                    !propio && usuario.activo && usuario.tieneDatosMultirrol;
+                final dosColumnas =
+                    tieneAccion &&
+                    constraints.maxWidth >= 260 &&
+                    MediaQuery.textScalerOf(context).scale(12) <= 15;
+                final ancho = dosColumnas
+                    ? (constraints.maxWidth - 8) / 2
+                    : constraints.maxWidth;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    SizedBox(
+                      width: ancho,
+                      child: OutlinedButton(
+                        key: ValueKey('cambiar_rol_${usuario.idUsuario}'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: tienePersonal
+                              ? const Color(0xFFFFF5E7)
+                              : const Color(0xFFFFDFB8),
+                          foregroundColor: const Color(0xFF71350E),
+                          disabledBackgroundColor: const Color(0xFFE9E1D7),
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          side: const BorderSide(color: Color(0xFFE9B17C)),
+                        ),
+                        onPressed: habilitado ? () => _editar(usuario) : null,
+                        child: Text(
+                          tienePersonal
+                              ? 'Retirar Personal Autorizado'
+                              : 'Agregar Personal Autorizado',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                    if (tieneAccion)
+                      SizedBox(
+                        width: ancho,
+                        child: OutlinedButton(
+                          key: ValueKey('gobernanza_${usuario.idUsuario}'),
+                          onPressed: _autorizado && !_guardando && !_cargando
+                              ? () => _abrirGobernanza(objetivo: usuario)
+                              : null,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: esAdmin
+                                ? const Color(0xFFFBE2D9)
+                                : const Color(0xFFE5F0E8),
+                            foregroundColor: esAdmin
+                                ? const Color(0xFF8E302B)
+                                : const Color(0xFF195D46),
+                            disabledBackgroundColor: const Color(0xFFE9E1D7),
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            side: BorderSide(
+                              color: esAdmin
+                                  ? const Color(0xFFD8AAAA)
+                                  : const Color(0xFFA6C8B2),
+                            ),
+                          ),
+                          child: Text(
+                            esAdmin
+                                ? 'Solicitar destitución'
+                                : 'Solicitar nombramiento',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-            if (!propio && usuario.activo && usuario.tieneDatosMultirrol)
-              OutlinedButton.icon(
-                key: ValueKey('gobernanza_${usuario.idUsuario}'),
-                onPressed: _autorizado && !_guardando && !_cargando
-                    ? () => _abrirGobernanza(objetivo: usuario)
-                    : null,
-                icon: const Icon(Icons.gavel_outlined),
-                label: Text(
-                  esAdmin ? 'Solicitar destitución' : 'Solicitar nombramiento',
-                ),
-              ),
           ],
         ),
       ),
