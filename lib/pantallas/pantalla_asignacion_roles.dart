@@ -184,17 +184,6 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
           title: const Text('Asignación de roles'),
           backgroundColor: TemaPatitas.colorCremaFondo,
           foregroundColor: TemaPatitas.colorMarronOscuro,
-          actions: [
-            if (_autorizado)
-              IconButton(
-                key: const ValueKey('abrir_solicitudes_administrativas'),
-                tooltip: 'Solicitudes administrativas',
-                onPressed: _guardando || _cargando
-                    ? null
-                    : () => _abrirGobernanza(),
-                icon: const Icon(Icons.fact_check_outlined),
-              ),
-          ],
         ),
         body: !_autorizado
             ? const Center(
@@ -289,16 +278,55 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
                                 ),
                               ),
                             ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton.icon(
-                                onPressed: _guardando || _cargando
-                                    ? null
-                                    : () => _cargar(),
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Actualizar lista'),
-                              ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'abrir_solicitudes_administrativas',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        TemaPatitas.colorVerdeEsmeralda,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    minimumSize: const Size(0, 44),
+                                    textStyle: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: _guardando || _cargando
+                                      ? null
+                                      : () => _abrirGobernanza(),
+                                  icon: const Icon(
+                                    Icons.fact_check_outlined,
+                                    size: 19,
+                                  ),
+                                  label: const Text(
+                                    'Solicitudes administrativas',
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _guardando || _cargando
+                                      ? null
+                                      : () => _cargar(),
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: const Text('Actualizar lista'),
+                                ),
+                              ],
                             ),
+                            const SizedBox(height: 16),
                             if (_aviso != null)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
@@ -411,7 +439,7 @@ class _PantallaAsignacionRolesEstado extends State<PantallaAsignacionRoles> {
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: bordeTarjeta),
       ),
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 14),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../modelos/usuario_administracion_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_gobernanza.dart';
+import '../servicios/servicio_roles.dart';
 import '../tema/tema_patitas.dart';
 
 class PantallaGobernanza extends StatefulWidget {
@@ -28,6 +29,7 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
   String? _error;
   String? _aviso;
   int _pagina = 0;
+  UsuarioAdministracionModelo? _objetivoActual;
 
   @override
   void initState() {
@@ -42,13 +44,35 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
       _ocupado = true;
       _error = null;
       _datos = null;
+      _objetivoActual = null;
     });
     try {
       final datos = await widget.servicio.consultar(pagina: destino);
+      UsuarioAdministracionModelo? objetivoActual;
+      final objetivoInicial = widget.objetivo;
+      if (datos['es_administrador'] == true && objetivoInicial != null) {
+        // Nunca ofrecer acciones usando una asignacion de roles antigua.
+        try {
+          final usuarios = await ServicioRoles.proveedor.listar(
+            busqueda: objetivoInicial.correo,
+          );
+          for (final usuario in usuarios) {
+            if (usuario.idUsuario == objetivoInicial.idUsuario &&
+                usuario.activo &&
+                usuario.tieneDatosMultirrol) {
+              objetivoActual = usuario;
+              break;
+            }
+          }
+        } catch (_) {
+          // Conserva la consulta del historial; bloquea acciones sin verificar.
+        }
+      }
       if (!mounted) return;
       setState(() {
         _datos = datos;
         _pagina = destino;
+        _objetivoActual = objetivoActual;
       });
     } catch (e) {
       if (mounted) setState(() => _error = ServicioGobernanza.mensajeError(e));
@@ -162,8 +186,6 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
           .showSnackBar(SnackBar(content: Text(mensaje)));
       final revisar = widget.alRevisarPerfil;
       if (revisar != null) {
-        // El propietario de la navegacion vuelve a verificar el rol real y
-        // cierra las rutas administrativas. No hacer un segundo pop aqui.
         await revisar();
         return;
       }
@@ -242,29 +264,135 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
     return '${d(ec.day)}/${d(ec.month)}/${ec.year} ${d(ec.hour)}:${d(ec.minute)}:${d(ec.second)} (Ecuador)';
   }
 
+  Widget _avisoVisual(
+    String mensaje,
+    IconData icono,
+    Color fondo,
+    Color tinta, {
+    Key? key,
+  }) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: fondo,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icono, color: tinta, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            mensaje,
+            key: key,
+            style: TextStyle(color: tinta),
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget _tarjeta(Map<String, dynamic> s) {
     final id = s['id_solicitud'];
     final abierta = s['estado'] == 'pendiente' || s['estado'] == 'aprobada';
+    final (fondo, tinta, icono) = switch (s['estado']) {
+      'ejecutada' => (
+        const Color(0xFFDFEDE0),
+        const Color(0xFF256449),
+        Icons.check_circle_outline,
+      ),
+      'pendiente' => (
+        const Color(0xFFFFE8C8),
+        const Color(0xFF85461F),
+        Icons.schedule,
+      ),
+      'aprobada' => (
+        const Color(0xFFDDEAF5),
+        const Color(0xFF315B80),
+        Icons.fact_check_outlined,
+      ),
+      'rechazada' => (
+        const Color(0xFFFBE2D9),
+        const Color(0xFF8E302B),
+        Icons.cancel_outlined,
+      ),
+      _ => (
+        const Color(0xFFEEEAE4),
+        const Color(0xFF615A50),
+        Icons.info_outline,
+      ),
+    };
     return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      elevation: 1,
+      shadowColor: const Color(0x185A4028),
+      color: const Color(0xFFFFFAF1),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE7D3BB)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              _tipo(s['tipo']).toUpperCase(),
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: fondo,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icono, color: tinta, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _tipo(s['tipo']).toUpperCase(),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: TemaPatitas.colorMarronOscuro,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: fondo,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _estado(s['estado']),
+                          style: TextStyle(
+                            color: tinta,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            Text(
-              _estado(s['estado']),
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
+            const Divider(height: 22, color: Color(0xFFE7D3BB)),
             Text('Solicitante: ${s['solicitante'] ?? 'Sin nombre registrado'}'),
+            const SizedBox(height: 4),
             Text(
               'Persona afectada: ${s['afectado'] ?? 'Sin nombre registrado'}',
             ),
+            const SizedBox(height: 10),
             Text('Motivo: ${s['motivo'] ?? 'No disponible'}'),
+            const SizedBox(height: 10),
             Text('Creación: ${_fecha(s['fecha_creacion'])}'),
             if (s['mecanismo'] == 'oposicion_12h' ||
                 s['mecanismo'] == 'votacion') ...[
@@ -285,10 +413,14 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
                   'Tu voto: ${s['mi_voto'] == 'a_favor' ? 'A favor' : 'En contra'}',
                 ),
             ],
-            if (s['motivo_resolucion'] != null)
+            if (s['motivo_resolucion'] != null) ...[
+              const SizedBox(height: 8),
               Text('Resultado: ${s['motivo_resolucion']}'),
-            if (s['fecha_ejecucion'] != null)
+            ],
+            if (s['fecha_ejecucion'] != null) ...[
+              const SizedBox(height: 4),
               Text('Ejecutada: ${_fecha(s['fecha_ejecucion'])}'),
+            ],
             if (id is String && s['puede_votar'] == true)
               Wrap(
                 spacing: 8,
@@ -317,7 +449,7 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
   @override
   Widget build(BuildContext context) {
     final datos = _datos;
-    final objetivo = widget.objetivo;
+    final objetivo = _objetivoActual;
     final filas = datos?['solicitudes'] as List? ?? const [];
     final total = datos?['total_administradores'];
     final admin = datos?['es_administrador'] == true;
@@ -340,142 +472,278 @@ class _PantallaGobernanzaEstado extends State<PantallaGobernanza> {
           ],
         ),
         body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_aviso != null)
-                    Text(_aviso!, key: const ValueKey('aviso_gobernanza')),
-                  if (_ocupado) const LinearProgressIndicator(),
-                  if (_error != null) ...[
-                    Text(_error!),
-                    TextButton(
-                      onPressed: _ocupado ? null : () => _cargar(),
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                  if (datos != null) ...[
-                    if (admin) Text('Administradores activos: $total'),
-                    if (abierta)
-                      const Text(
-                        'Existe una solicitud abierta. Espera su resolución.',
-                      ),
-                    if (admin &&
-                        objetivo == null &&
-                        widget.idAdministrador != null) ...[
-                      OutlinedButton.icon(
-                        key: const ValueKey('renunciar_administrador'),
-                        onPressed: colectivo && !abierta && !_ocupado
-                            ? () => _individual(
-                                tipo: 'renuncia',
-                                afectado: widget.idAdministrador!,
-                                nombre: 'Tu cuenta',
-                              )
-                            : null,
-                        icon: const Icon(Icons.exit_to_app),
-                        label: const Text('Renunciar al rol de administrador'),
-                      ),
-                      if (!colectivo)
-                        const Text(
-                          'El último administrador activo no puede renunciar.',
-                        ),
-                    ],
-                    if (objetivo != null && admin)
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                objetivo.nombreVisible,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(objetivo.correo),
-                              if (colectivo)
-                                FilledButton(
-                                  onPressed: !abierta && !_ocupado
-                                      ? () => _crear(objetivo)
-                                      : null,
-                                  child: Text(
-                                    objetivo.rolesAsignados.contains(
-                                          RolUsuario.administrador,
-                                        )
-                                        ? 'Solicitar destitución'
-                                        : 'Solicitar nombramiento',
-                                  ),
-                                )
-                              else if (total == 1 &&
-                                  !objetivo.rolesAsignados.contains(
-                                    RolUsuario.administrador,
-                                  )) ...[
-                                const Text(
-                                  'Como administrador único puedes nombrar a otro mediante verificación de identidad.',
-                                ),
-                                FilledButton(
-                                  key: const ValueKey(
-                                    'nombramiento_administrador_unico',
-                                  ),
-                                  onPressed: !abierta && !_ocupado
-                                      ? () => _individual(
-                                          tipo: 'nombramiento',
-                                          afectado: objetivo.idUsuario,
-                                          nombre: objetivo.correo,
-                                        )
-                                      : null,
-                                  child: const Text('Nombrar administrador'),
-                                ),
-                              ] else
-                                const Text(
-                                  'No hay un procedimiento disponible para esta cuenta.',
-                                ),
-                            ],
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                'assets/imagenes/fondo_autenticacion.png',
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (_, error, traza) => const SizedBox.shrink(),
+              ),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600),
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFFFDFB8),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.fact_check_outlined,
+                              color: Color(0xFFB64D0C),
+                            ),
                           ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Gobernanza administrativa',
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: TemaPatitas.colorMarronOscuro,
+                                  ),
+                                ),
+                                Text(
+                                  'Consulta y gestiona las decisiones del equipo.',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      if (_aviso != null)
+                        _avisoVisual(
+                          _aviso!,
+                          Icons.info_outline,
+                          const Color(0xFFE5F0E8),
+                          const Color(0xFF195D46),
+                          key: const ValueKey('aviso_gobernanza'),
                         ),
-                      ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Solicitudes e historial',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
-                    if (filas.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('No hay solicitudes en esta página.'),
-                      ),
-                    for (final fila in filas)
-                      if (fila is Map)
-                        _tarjeta(Map<String, dynamic>.from(fila)),
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
+                      if (_ocupado) const LinearProgressIndicator(),
+                      if (_error != null) ...[
+                        Text(_error!),
                         TextButton(
-                          onPressed: _ocupado || _pagina == 0
-                              ? null
-                              : () => _cargar(pagina: _pagina - 1),
-                          child: const Text('Anterior'),
-                        ),
-                        Text('Página ${_pagina + 1}'),
-                        TextButton(
-                          onPressed: _ocupado || filas.length < 20
-                              ? null
-                              : () => _cargar(pagina: _pagina + 1),
-                          child: const Text('Siguiente'),
+                          onPressed: _ocupado ? null : () => _cargar(),
+                          child: const Text('Reintentar'),
                         ),
                       ],
-                    ),
-                  ],
-                ],
+                      if (datos != null) ...[
+                        if (admin)
+                          _avisoVisual(
+                            'Administradores activos: $total',
+                            Icons.admin_panel_settings_outlined,
+                            const Color(0xFFE1EAF3),
+                            const Color(0xFF315B80),
+                          ),
+                        if (abierta)
+                          _avisoVisual(
+                            'Existe una solicitud abierta. Espera su resolución.',
+                            Icons.schedule,
+                            const Color(0xFFFFE8C8),
+                            const Color(0xFF85461F),
+                          ),
+                        if (admin &&
+                            widget.objetivo == null &&
+                            widget.idAdministrador != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF0DF),
+                              border: Border.all(
+                                color: const Color(0xFFE9C7A7),
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Mi rol administrativo',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF71350E),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                if (!colectivo)
+                                  const Text(
+                                    'El último administrador activo no puede renunciar.',
+                                  )
+                                else if (abierta)
+                                  const Text(
+                                    'Podrás renunciar cuando se resuelva la solicitud abierta.',
+                                  )
+                                else
+                                  const Text(
+                                    'Conservarás tus otros roles y volverás a Usuario General.',
+                                  ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'renunciar_administrador',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF963D2A),
+                                    foregroundColor: Colors.white,
+                                    disabledBackgroundColor: const Color(
+                                      0xFFEDE4DA,
+                                    ),
+                                    disabledForegroundColor: const Color(
+                                      0xFF76675B,
+                                    ),
+                                    minimumSize: const Size(0, 46),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: colectivo && !abierta && !_ocupado
+                                      ? () => _individual(
+                                          tipo: 'renuncia',
+                                          afectado: widget.idAdministrador!,
+                                          nombre: 'Tu cuenta',
+                                        )
+                                      : null,
+                                  icon: Icon(
+                                    colectivo && !abierta
+                                        ? Icons.exit_to_app
+                                        : Icons.lock_outline,
+                                  ),
+                                  label: Text(
+                                    colectivo && !abierta
+                                        ? 'Renunciar al rol de administrador'
+                                        : 'Renuncia no disponible',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (admin &&
+                            widget.objetivo != null &&
+                            objetivo == null)
+                          _avisoVisual(
+                            'No se pudieron verificar los roles de la cuenta. Actualiza antes de continuar.',
+                            Icons.warning_amber_rounded,
+                            const Color(0xFFFFF0DD),
+                            const Color(0xFF85461F),
+                          ),
+                        if (objetivo != null && admin)
+                          Card(
+                            color: const Color(0xFFF1F5F9),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: const BorderSide(color: Color(0xFFB7CADC)),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    objetivo.nombreVisible,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(objetivo.correo),
+                                  if (colectivo)
+                                    FilledButton(
+                                      onPressed: !abierta && !_ocupado
+                                          ? () => _crear(objetivo)
+                                          : null,
+                                      child: Text(
+                                        objetivo.rolesAsignados.contains(
+                                              RolUsuario.administrador,
+                                            )
+                                            ? 'Solicitar destitución'
+                                            : 'Solicitar nombramiento',
+                                      ),
+                                    )
+                                  else if (total == 1 &&
+                                      !objetivo.rolesAsignados.contains(
+                                        RolUsuario.administrador,
+                                      )) ...[
+                                    const Text(
+                                      'Como administrador único puedes nombrar a otro mediante verificación de identidad.',
+                                    ),
+                                    FilledButton(
+                                      key: const ValueKey(
+                                        'nombramiento_administrador_unico',
+                                      ),
+                                      onPressed: !abierta && !_ocupado
+                                          ? () => _individual(
+                                              tipo: 'nombramiento',
+                                              afectado: objetivo.idUsuario,
+                                              nombre: objetivo.correo,
+                                            )
+                                          : null,
+                                      child: const Text(
+                                        'Nombrar administrador',
+                                      ),
+                                    ),
+                                  ] else
+                                    const Text(
+                                      'No hay un procedimiento disponible para esta cuenta.',
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 20),
+                        const Text(
+                          'Solicitudes e historial',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 20,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (filas.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Text('No hay solicitudes en esta página.'),
+                          ),
+                        for (final fila in filas)
+                          if (fila is Map)
+                            _tarjeta(Map<String, dynamic>.from(fila)),
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: _ocupado || _pagina == 0
+                                  ? null
+                                  : () => _cargar(pagina: _pagina - 1),
+                              child: const Text('Anterior'),
+                            ),
+                            Text('Página ${_pagina + 1}'),
+                            TextButton(
+                              onPressed: _ocupado || filas.length < 20
+                                  ? null
+                                  : () => _cargar(pagina: _pagina + 1),
+                              child: const Text('Siguiente'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -501,12 +769,14 @@ class _DialogoMotivoEstado extends State<_DialogoMotivo> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: const Color(0xFFFFFAF1),
     title: Text(widget.titulo),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(widget.texto),
+          const SizedBox(height: 12),
           TextField(
             controller: _motivo,
             maxLength: 2000,
@@ -555,6 +825,7 @@ class _DialogoIdentidadEstado extends State<_DialogoIdentidad> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: const Color(0xFFFFFAF1),
     title: Text(
       widget.renuncia
           ? 'Renunciar al rol de administrador'
@@ -569,6 +840,7 @@ class _DialogoIdentidadEstado extends State<_DialogoIdentidad> {
                 ? 'Perderás los permisos administrativos y pasarás a Usuario General. Conservarás tus otros roles.'
                 : 'Se concederá el rol administrativo a ${widget.nombre}, conservando sus demás roles.',
           ),
+          const SizedBox(height: 12),
           TextField(
             controller: _motivo,
             maxLength: 2000,
