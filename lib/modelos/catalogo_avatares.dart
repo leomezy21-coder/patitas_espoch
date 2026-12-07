@@ -16,7 +16,7 @@ class CatalogoAvatares {
 
     final numero = avatarId.toString().padLeft(2, '0');
 
-    return 'assets/avatares/avatar_$numero.png';
+    return 'assets/avatares/avatar_$numero.webp';
   }
 
   static String obtenerNombre(int avatarId) {
