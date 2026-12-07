@@ -47,6 +47,12 @@ abstract class ProveedorAnimales {
   Future<String> registrar(SolicitudRegistroAnimal solicitud);
   Future<void> revisar(String id, String resultado, String observacion);
   Future<AnimalModelo> archivar(String id);
+  Future<AnimalModelo> desarchivar(String id);
+  Future<void> eliminar(
+    String id, {
+    required String motivo,
+    required String confirmacion,
+  });
   Future<void> validarComportamiento(
     String id,
     String estado,
@@ -74,6 +80,46 @@ abstract final class ServicioAnimales {
       _proveedor = proveedor;
   @visibleForTesting
   static void restaurarProveedor() => _proveedor = _ProveedorAnimalesSupabase();
+  static final Set<String> _eliminacionesEnCurso = <String>{};
+
+  /// Valida los mismos datos básicos que la RPC; la autorización y los
+  /// bloqueos de operaciones pendientes siempre se verifican en Supabase.
+  static String validarDatosEliminacion(String motivo, String confirmacion) {
+    if (confirmacion != 'ELIMINAR') {
+      throw const ErrorAnimales('Escribe ELIMINAR para confirmar la operación.');
+    }
+    final limpio = motivo.trim();
+    if (limpio.isEmpty) {
+      throw const ErrorAnimales('Debes ingresar el motivo de eliminación.');
+    }
+    if (limpio.runes.length > 500) {
+      throw const ErrorAnimales('El motivo no puede superar los 500 caracteres.');
+    }
+    return limpio;
+  }
+
+  /// Emite el cambio una sola vez tras la confirmación del proveedor, incluso
+  /// si la pantalla desde la que se inició la operación ya fue desmontada.
+  static Future<void> eliminarFicha(
+    String id, {
+    required String motivo,
+    required String confirmacion,
+  }) async {
+    final limpio = validarDatosEliminacion(motivo, confirmacion);
+    if (id.trim().isEmpty) {
+      throw const ErrorAnimales('Selecciona una ficha válida.');
+    }
+    if (!_eliminacionesEnCurso.add(id)) {
+      throw const ErrorAnimales('Ya hay una eliminación en curso para esta ficha.');
+    }
+    try {
+      await proveedor.eliminar(id, motivo: limpio, confirmacion: confirmacion);
+      notificarCambio();
+    } finally {
+      _eliminacionesEnCurso.remove(id);
+    }
+  }
+
   static String nuevoIdentificador() {
     final azar = Random.secure();
     final bytes = List.generate(16, (_) => azar.nextInt(256));
@@ -93,6 +139,14 @@ abstract final class ServicioAnimales {
         return 'Tu cuenta no tiene permiso para esta operación. Recarga tu perfil.';
       }
       if (error.code == '22023') return error.message;
+      if (error.code == '55000' || error.code == 'P0001') {
+        return 'La operación no está permitida en el estado actual. '
+            'Revisa si existen operaciones pendientes y actualiza la ficha.';
+      }
+      if (error.code == '55P03' || error.code == '40001' ||
+          error.code == '40P01') {
+        return 'La ficha está siendo modificada. Actualiza antes de reintentar.';
+      }
       if (error.code == 'PGRST202' || error.code == '42883') {
         return 'El módulo de animales está pendiente de configuración en el servidor.';
       }
@@ -193,6 +247,51 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
       throw const ErrorAnimales('No se pudo confirmar el archivo de la ficha.');
     }
     return AnimalModelo.desdeSupabase(Map<String, dynamic>.from(datos));
+  }
+
+  @override
+  Future<AnimalModelo> desarchivar(String id) async {
+    final datos = await _rpc('desarchivar_ficha_animal', {'p_id_animal': id});
+
+    if (datos is! Map) {
+      throw const ErrorAnimales(
+        'No se pudo confirmar la restauración de la ficha.',
+      );
+    }
+
+    final animal = AnimalModelo.desdeSupabase(Map<String, dynamic>.from(datos));
+
+    if (animal.id != id || !animal.activo) {
+      throw const ErrorAnimales(
+        'El servidor no confirmó la restauración de la ficha.',
+      );
+    }
+
+    return animal;
+  }
+
+  @override
+  Future<void> eliminar(
+    String id, {
+    required String motivo,
+    required String confirmacion,
+  }) async {
+    final limpio = ServicioAnimales.validarDatosEliminacion(motivo, confirmacion);
+    final datos = await _rpc('eliminar_ficha_animal', {
+      'p_id_animal': id,
+      'p_motivo': limpio,
+      'p_confirmacion': confirmacion,
+    });
+    if (datos is! Map ||
+        datos['id_animal'] != id ||
+        datos['eliminado'] != true ||
+        datos['activo'] != false) {
+      throw const ErrorAnimales(
+        'No se pudo confirmar la eliminación. Actualiza el catálogo antes de reintentar.',
+      );
+    }
+    // La RPC devuelve un resultado parcial, no un AnimalModelo.
+    // No consultar la ficha eliminada ni intentar borrarla físicamente.
   }
 
   @override

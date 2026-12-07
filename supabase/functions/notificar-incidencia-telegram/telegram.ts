@@ -56,41 +56,120 @@ export function construirSolicitud(idGrupo: string, aviso: AvisoReclamado) {
 // Solo se reintenta una vez si Telegram confirma expresamente un límite 429
 // y solicita una espera corta. Un resultado ambiguo nunca se reenvía.
 export async function enviarAviso(
-  token: string, idGrupo: string, aviso: AvisoReclamado,
+  token: string,
+  idGrupo: string,
+  aviso: AvisoReclamado,
   solicitar: typeof fetch = fetch,
-  esperar: (ms: number) => Promise<void> = (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+  esperar: (ms: number) => Promise<void> =
+    (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+  comprobarDisponibilidad: () => Promise<boolean> =
+    async () => true,
 ): Promise<ResultadoTelegram> {
+
   for (let intento = 0; intento < 2; intento++) {
+
+    // Verificar antes de cada intento, incluido el
+    // reintento posterior a una respuesta HTTP 429.
+
     try {
-      const respuesta = await solicitar(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(construirSolicitud(idGrupo, aviso)),
-        signal: AbortSignal.timeout(8000),
-      });
+      const disponible = await comprobarDisponibilidad();
+
+      if (disponible !== true) {
+        return {
+          idMensaje: null,
+          error: 'incidencia_no_disponible',
+        };
+      }
+    } catch {
+      return {
+        idMensaje: null,
+        error: 'validacion_no_disponible',
+      };
+    }
+
+    try {
+      const respuesta = await solicitar(
+        `https://api.telegram.org/bot${token}/sendMessage`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(
+            construirSolicitud(idGrupo, aviso),
+          ),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+
       if (!respuesta.ok) {
+
         if (respuesta.status === 429 && intento === 0) {
-          const datos = await respuesta.json().catch(() => null);
+
+          const datos = await respuesta.json()
+            .catch(() => null);
+
           const segundos = datos?.parameters?.retry_after;
-          if (datos?.ok === false && datos?.error_code === 429 &&
-              typeof segundos === 'number' && Number.isInteger(segundos) &&
-              segundos >= 1 && segundos <= 3) {
+
+          if (
+            datos?.ok === false &&
+            datos?.error_code === 429 &&
+            typeof segundos === 'number' &&
+            Number.isInteger(segundos) &&
+            segundos >= 1 &&
+            segundos <= 3
+          ) {
             await esperar(segundos * 1000);
+
+            // El siguiente intento volvera a comprobar
+            // la disponibilidad de la incidencia.
             continue;
           }
         }
-        return { idMensaje: null, error: `telegram_http_${respuesta.status}` };
+
+        return {
+          idMensaje: null,
+          error: `telegram_http_${respuesta.status}`,
+        };
       }
+
       const datos = await respuesta.json();
-      const idMensaje: unknown = datos?.result?.message_id;
-      if (datos?.ok === true && typeof idMensaje === 'number' &&
-          Number.isSafeInteger(idMensaje) && idMensaje > 0) {
-        return { idMensaje, error: null };
+
+      const idMensaje: unknown =
+        datos?.result?.message_id;
+
+      if (
+        datos?.ok === true &&
+        typeof idMensaje === 'number' &&
+        Number.isSafeInteger(idMensaje) &&
+        idMensaje > 0
+      ) {
+        return {
+          idMensaje,
+          error: null,
+        };
       }
-      return { idMensaje: null, error: 'telegram_respuesta_inesperada' };
+
+      return {
+        idMensaje: null,
+        error: 'telegram_respuesta_inesperada',
+      };
+
     } catch {
-      return { idMensaje: null, error: 'telegram_resultado_desconocido' };
+
+      // No reenviar si Telegram pudo haber recibido
+      // el mensaje y desconocemos el resultado.
+
+      return {
+        idMensaje: null,
+        error: 'telegram_resultado_desconocido',
+      };
+
     }
   }
-  return { idMensaje: null, error: 'telegram_reintento_agotado' };
+
+  return {
+    idMensaje: null,
+    error: 'telegram_reintento_agotado',
+  };
 }

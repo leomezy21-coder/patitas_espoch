@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_animales_patitas.dart';
+import '../componentes/dialogo_eliminar_ficha_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -89,6 +90,9 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   String _filtroEspecie = 'Todos';
   String _terminoBusqueda = '';
   bool _mostrarArchivadas = false;
+  String? _idDesarchivando;
+  String? _idEliminando;
+  bool get _gestionEnCurso => _idDesarchivando != null || _idEliminando != null;
 
   /// Comprueba que el catálogo permite la gestión administrativa
   /// y que el usuario está utilizando el rol de administrador.
@@ -100,6 +104,12 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   /// Evita mostrar archivadas cuando se cambia a otro rol.
   bool get _consultandoArchivadas =>
       _puedeGestionarArchivadas && _mostrarArchivadas;
+  bool _puedeDesarchivarDesdeCatalogo(AnimalModelo animal) {
+    return _consultandoArchivadas &&
+        widget.animales == null &&
+        !animal.activo &&
+        !animal.esDemostracion;
+  }
 
   String _normalizarTexto(String valor) {
     return valor
@@ -225,7 +235,120 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     });
   }
 
+  Future<void> _desarchivarDesdeCatalogo(AnimalModelo animal) async {
+    if (!_puedeDesarchivarDesdeCatalogo(animal) ||
+        _gestionEnCurso ||
+        _cargando) {
+      return;
+    }
+
+    final idUsuario = widget.perfil?.idUsuario;
+
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    setState(() {
+      _idDesarchivando = animal.id;
+    });
+
+    try {
+      // Reutilizar el diálogo de confirmación.
+      final confirmar = await confirmarDesarchivadoFichaAnimal(
+        context,
+        animal.nombre,
+      );
+
+      if (!mounted || confirmar != true) return;
+
+      // Comprobar nuevamente los permisos.
+      if (!_puedeDesarchivarDesdeCatalogo(animal) ||
+          widget.perfil?.idUsuario != idUsuario) {
+        return;
+      }
+
+      // Verificar que la ficha continúa archivada.
+      final sigueArchivada = _todosLosAnimales.any(
+        (a) => a.id == animal.id && !a.activo,
+      );
+
+      if (!sigueArchivada) {
+        return;
+      }
+
+      // Ejecutar la restauración en Supabase.
+      await ServicioAnimales.proveedor.desarchivar(animal.id);
+
+      // Actualizar las pantallas que consultan animales.
+      ServicioAnimales.notificarCambio();
+
+      if (!mounted) return;
+
+      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ficha desarchivada correctamente.'),
+          backgroundColor: ColoresAnimalesPatitas.verde,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _idDesarchivando = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _eliminarDesdeCatalogo(AnimalModelo animal) async {
+    if (!_puedeDesarchivarDesdeCatalogo(animal) || _gestionEnCurso || _cargando) {
+      return;
+    }
+    final idUsuario = widget.perfil?.idUsuario;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _idEliminando = animal.id);
+    try {
+      final motivo = await confirmarEliminacionFichaAnimal(context, animal.nombre);
+      if (!mounted || motivo == null) return;
+      if (!_puedeDesarchivarDesdeCatalogo(animal) ||
+          widget.perfil?.idUsuario != idUsuario || _cargando || _error != null ||
+          !_todosLosAnimales.any((a) => a.id == animal.id && !a.activo && !a.esDemostracion)) {
+        return;
+      }
+      await ServicioAnimales.eliminarFicha(
+        animal.id, motivo: motivo, confirmacion: 'ELIMINAR',
+      );
+      if (!mounted) return;
+      setState(() {
+        _todosLosAnimales = _todosLosAnimales.where((a) => a.id != animal.id).toList();
+      });
+      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ficha eliminada correctamente.')),
+      );
+    } catch (error) {
+      if (!mounted || widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _idEliminando = null);
+    }
+  }
+
   Future<void> _abrirFicha(AnimalModelo animal) async {
+    if (_gestionEnCurso) return;
     FocusManager.instance.primaryFocus?.unfocus();
     // Se conserva este State al volver: texto, especie y posición de la lista.
     await Navigator.of(context).push<void>(
@@ -443,7 +566,7 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     return OutlinedButton.icon(
       key: ValueKey(archivadas ? 'filtro_archivadas' : 'filtro_activas'),
       onPressed: () {
-        if (!_puedeGestionarArchivadas) return;
+        if (!_puedeGestionarArchivadas || _gestionEnCurso) return;
 
         FocusManager.instance.primaryFocus?.unfocus();
 
@@ -500,6 +623,83 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     );
   }
 
+  Widget _construirAccionDesarchivar(AnimalModelo animal) {
+    final desarchivando = _idDesarchivando == animal.id;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(11, 0, 11, 11),
+      child: Column(
+        children: [
+          const Divider(color: Color(0xFFF2E0CC), height: 12),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: ValueKey('boton_desarchivar_catalogo_${animal.id}'),
+              onPressed: _gestionEnCurso || _cargando
+                  ? null
+                  : () => _desarchivarDesdeCatalogo(animal),
+              icon: desarchivando
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.unarchive_outlined, size: 18),
+              label: Text(
+                desarchivando ? 'Desarchivando...' : 'Desarchivar ficha',
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFFE6F4EC),
+                foregroundColor: ColoresAnimalesPatitas.verde,
+                side: const BorderSide(color: Color(0xFF91C69B)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirAccionEliminar(AnimalModelo animal) {
+    final eliminando = _idEliminando == animal.id;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(11, 0, 11, 11),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          key: ValueKey('boton_eliminar_catalogo_${animal.id}'),
+          onPressed: _gestionEnCurso || _cargando
+              ? null : () => _eliminarDesdeCatalogo(animal),
+          icon: eliminando
+              ? const SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.delete_outline, size: 18),
+          label: Text(eliminando ? 'Eliminando...' : 'Eliminar ficha'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF991B1B),
+            backgroundColor: const Color(0xFFFFF1F1),
+            side: const BorderSide(color: Color(0xFFDCA5A5)),
+            minimumSize: const Size(0, 44),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _construirTarjeta(AnimalModelo animal) {
     return Card(
       key: ValueKey('tarjeta_animal_${animal.id}'),
@@ -511,169 +711,182 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         side: const BorderSide(color: Color(0xFFFFBD8E)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _abrirFicha(animal),
-        child: Padding(
-          padding: const EdgeInsets.all(11),
-          child: LayoutBuilder(
-            builder: (contexto, limites) {
-              final datos = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Nombre y estado del animal.
-                  SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          textoAnimalVisible(animal.nombre),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: TemaPatitas.colorMarronOscuro,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: _gestionEnCurso ? null : () => _abrirFicha(animal),
+            child: Padding(
+              padding: const EdgeInsets.all(11),
+              child: LayoutBuilder(
+                builder: (contexto, limites) {
+                  final datos = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Nombre y estado del animal.
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              textoAnimalVisible(animal.nombre),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                color: TemaPatitas.colorMarronOscuro,
+                              ),
+                            ),
+                            InsigniaEstadoAnimal(animal: animal),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 3),
+
+                      // Especie del animal.
+                      Text(
+                        textoAnimalVisible(animal.especie),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+
+                      if (!animal.activo) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECE8E3),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.archive_outlined,
+                                size: 14,
+                                color: Color(0xFF68615B),
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Ficha inactiva',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF68615B),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        InsigniaEstadoAnimal(animal: animal),
                       ],
-                    ),
-                  ),
 
-                  const SizedBox(height: 3),
+                      const SizedBox(height: 5),
 
-                  // Especie del animal.
-                  Text(
-                    textoAnimalVisible(animal.especie),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-
-                  if (!animal.activo) ...[
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECE8E3),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
+                      // Zona habitual.
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.archive_outlined,
+                          const Icon(
+                            Icons.location_on_outlined,
                             size: 14,
-                            color: Color(0xFF68615B),
+                            color: TemaPatitas.colorNaranjaPrimario,
                           ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Ficha inactiva',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF68615B),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              textoAnimalVisible(animal.zonaHabitual),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
 
-                  const SizedBox(height: 5),
+                      const SizedBox(height: 5),
 
-                  // Zona habitual.
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 14,
-                        color: TemaPatitas.colorNaranjaPrimario,
-                      ),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text(
-                          textoAnimalVisible(animal.zonaHabitual),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                      // Botón para consultar la ficha.
+                      // Botón para consultar la ficha.
+                      OutlinedButton.icon(
+                        onPressed: _gestionEnCurso
+                            ? null
+                            : () => _abrirFicha(animal),
+                        icon: const Icon(
+                          Icons.find_in_page_outlined,
+                          size: 15,
+                          color: TemaPatitas.colorNaranjaPrimario,
+                        ),
+                        label: const Text('Conocer su ficha'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFFF0DF),
+                          foregroundColor: TemaPatitas.colorMarronOscuro,
+                          side: const BorderSide(color: Color(0xFFFFD0A2)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
                           ),
+                          textStyle: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          minimumSize: const Size(0, 32),
                         ),
                       ),
                     ],
-                  ),
+                  );
 
-                  const SizedBox(height: 5),
-
-                  // Botón para consultar la ficha.
-                  OutlinedButton.icon(
-                    onPressed: () => _abrirFicha(animal),
-                    icon: const Icon(
-                      Icons.find_in_page_outlined,
-                      size: 15,
-                      color: TemaPatitas.colorNaranjaPrimario,
+                  final fotografia = ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 83,
+                      height: 76,
+                      child: FotografiaAnimalPatitas(animal: animal),
                     ),
-                    label: const Text('Conocer su ficha'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFF0DF),
-                      foregroundColor: TemaPatitas.colorMarronOscuro,
-                      side: const BorderSide(color: Color(0xFFFFD0A2)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      minimumSize: const Size(0, 32),
-                    ),
-                  ),
-                ],
-              );
+                  );
 
-              final fotografia = ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 83,
-                  height: 76,
-                  child: FotografiaAnimalPatitas(animal: animal),
-                ),
-              );
+                  // Adaptación a pantallas pequeñas y texto ampliado.
+                  final apilado =
+                      limites.maxWidth < 270 ||
+                      MediaQuery.textScalerOf(contexto).scale(14) > 21;
 
-              // Adaptación a pantallas pequeñas y texto ampliado.
-              final apilado =
-                  limites.maxWidth < 270 ||
-                  MediaQuery.textScalerOf(contexto).scale(14) > 21;
+                  if (apilado) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [fotografia, const SizedBox(height: 10), datos],
+                    );
+                  }
 
-              if (apilado) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [fotografia, const SizedBox(height: 10), datos],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  fotografia,
-                  const SizedBox(width: 10),
-                  Expanded(child: datos),
-                ],
-              );
-            },
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      fotografia,
+                      const SizedBox(width: 10),
+                      Expanded(child: datos),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-        ),
+
+          if (_puedeDesarchivarDesdeCatalogo(animal)) ...[
+            _construirAccionDesarchivar(animal),
+            _construirAccionEliminar(animal),
+          ],
+        ],
       ),
     );
   }

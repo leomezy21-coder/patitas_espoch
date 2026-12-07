@@ -6,6 +6,10 @@ class ProveedorAnimalesMemoria implements ProveedorAnimales {
   List<AnimalModelo> animales = AnimalModelo.obtenerAnimalesDeMuestra();
   int registros = 0;
   int archivos = 0;
+  int desarchivos = 0;
+  int eliminaciones = 0;
+  String? ultimoMotivoEliminacion;
+  final Map<String, AnimalModelo> fichasEliminadas = {};
   bool fallar = false;
   SolicitudRegistroAnimal? ultimaSolicitud;
   @override
@@ -74,6 +78,7 @@ class ProveedorAnimalesMemoria implements ProveedorAnimales {
       );
     }).toList();
   }
+
   @override
   Future<AnimalModelo> archivar(String id) async {
     archivos++;
@@ -111,6 +116,80 @@ class ProveedorAnimalesMemoria implements ProveedorAnimales {
       throw const ErrorAnimales('Animal no encontrado.');
     }
     return archivado!;
+  }
+
+  @override
+  Future<AnimalModelo> desarchivar(String id) async {
+    desarchivos++;
+
+    if (fallar) {
+      throw const ErrorAnimales('Error de conexión de prueba');
+    }
+
+    AnimalModelo? desarchivado;
+
+    animales = animales.map((a) {
+      if (a.id != id) return a;
+
+      // Si ya está activa, conservar la ficha sin cambios.
+      if (a.activo) {
+        desarchivado = a;
+        return a;
+      }
+
+      desarchivado = AnimalModelo(
+        id: a.id,
+        identificador: a.identificador,
+        nombre: a.nombre,
+        especie: a.especie,
+        raza: a.raza,
+        sexo: a.sexo,
+        caracteristicasFisicas: a.caracteristicasFisicas,
+        zonaHabitual: a.zonaHabitual,
+        idZonaHabitual: a.idZonaHabitual,
+        urlFotografia: a.urlFotografia,
+        comportamiento: a.comportamiento,
+        recomendaciones: a.recomendaciones,
+        vacunasAplicadas: a.vacunasAplicadas,
+        ultimoAvistamiento: a.ultimoAvistamiento,
+        activo: true,
+        revisionAdministrativa: a.revisionAdministrativa,
+        estadoVacunacion: a.estadoVacunacion,
+        estadoComportamiento: a.estadoComportamiento,
+        estadoGeneralServidor: a.estadoGeneralServidor,
+        observacionRevision: a.observacionRevision,
+        observacionVacunacion: a.observacionVacunacion,
+        historialVacunaciones: a.historialVacunaciones,
+        esDemostracion: a.esDemostracion,
+      );
+
+      return desarchivado!;
+    }).toList();
+
+    if (desarchivado == null) {
+      throw const ErrorAnimales('Animal no encontrado.');
+    }
+
+    return desarchivado!;
+  }
+
+  @override
+  Future<void> eliminar(
+    String id, {
+    required String motivo,
+    required String confirmacion,
+  }) async {
+    final limpio = ServicioAnimales.validarDatosEliminacion(motivo, confirmacion);
+    if (fallar) throw const ErrorAnimales('Error de conexión de prueba');
+    final animal = await obtener(id);
+    if (animal.activo || animal.esDemostracion) {
+      throw const ErrorAnimales('Solo se pueden eliminar fichas archivadas reales.');
+    }
+    // Conservar la ficha en el historial del doble y excluirla de sus consultas.
+    fichasEliminadas[id] = animal;
+    animales = animales.where((a) => a.id != id).toList();
+    eliminaciones++;
+    ultimoMotivoEliminacion = limpio;
   }
 
   @override

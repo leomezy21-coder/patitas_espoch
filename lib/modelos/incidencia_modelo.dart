@@ -239,6 +239,7 @@ class IncidenciaModelo {
   final String? idZona;
   final String? zona;
   final TipoIncidencia tipo;
+  final bool generadaAutomaticamente;
   final String descripcion;
   final double? latitud;
   final double? longitud;
@@ -261,6 +262,7 @@ class IncidenciaModelo {
     this.idZona,
     this.zona,
     required this.tipo,
+    this.generadaAutomaticamente = false,
     required this.descripcion,
     this.latitud,
     this.longitud,
@@ -272,7 +274,12 @@ class IncidenciaModelo {
   });
 
   bool get estaActiva => estado.esActiva;
+  String get origenVisible => generadaAutomaticamente
+      ? 'Detección automática por geocerca'
+      : 'Reporte manual';
 
+  bool get tieneAvistamientoAsociado =>
+      idAvistamiento?.trim().isNotEmpty ?? false;
   bool get tieneCoordenadasValidas =>
       latitud != null &&
       longitud != null &&
@@ -385,6 +392,7 @@ class IncidenciaModelo {
       idZona: datos['id_zona']?.toString(),
       zona: datos['zona']?.toString(),
       tipo: tipo,
+      generadaAutomaticamente: datos['generada_automaticamente'] == true,
       descripcion: descripcion,
       latitud: latitud,
       longitud: longitud,

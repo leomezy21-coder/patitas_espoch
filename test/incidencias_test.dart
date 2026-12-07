@@ -14,6 +14,12 @@ import 'package:patitas_espoch/servicios/servicio_ubicacion_campus.dart';
 import 'mapa_ubicacion_campus_test.dart' show ProveedorUbicacionSimulado;
 import 'soporte/proveedor_animales_memoria.dart';
 
+import 'package:patitas_espoch/modelos/avistamiento_modelo.dart';
+import 'package:patitas_espoch/servicios/servicio_avistamientos.dart';
+import 'package:patitas_espoch/pantallas/pantalla_detalle_avistamiento.dart';
+
+import 'soporte/proveedor_avistamientos_memoria.dart';
+
 const String idAnimalPrueba = '33333333-3333-4333-8333-333333333333';
 const String idIncidencia1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 const String idIncidencia2 = 'bbbbbbbb-2222-4222-8222-222222222222';
@@ -30,6 +36,8 @@ PerfilUsuarioModelo crearPerfil(RolUsuario rol, {bool activo = true}) =>
     );
 
 IncidenciaModelo crearIncidenciaMuestra({
+  String? idAvistamiento,
+  bool generadaAutomaticamente = false,
   String id = idIncidencia1,
   String nombreAnimal = 'Canela',
   TipoIncidencia tipo = TipoIncidencia.herido,
@@ -39,6 +47,8 @@ IncidenciaModelo crearIncidenciaMuestra({
 }) {
   final fechaBase = DateTime.parse('2026-11-17T14:00:00Z');
   return IncidenciaModelo(
+    idAvistamiento: idAvistamiento,
+    generadaAutomaticamente: generadaAutomaticamente,
     id: id,
     idAnimal: idAnimalPrueba,
     nombreAnimal: nombreAnimal,
@@ -95,6 +105,8 @@ class ProveedorIncidenciasMemoria implements ProveedorIncidencias {
       );
     }
     final creada = IncidenciaModelo.desdeMapa(<String, dynamic>{
+      'id_avistamiento': solicitud.idAvistamiento,
+      'generada_automaticamente': false,
       'id_incidencia': solicitud.idIncidencia,
       'id_animal': solicitud.idAnimal,
       'nombre_animal': 'Canela',
@@ -202,6 +214,7 @@ class ProveedorIncidenciasMemoria implements ProveedorIncidencias {
       idZona: actual.idZona,
       zona: actual.zona,
       tipo: actual.tipo,
+      generadaAutomaticamente: actual.generadaAutomaticamente,
       descripcion: actual.descripcion,
       latitud: actual.latitud,
       longitud: actual.longitud,
@@ -255,8 +268,11 @@ void main() {
   late ProveedorIncidenciasMemoria proveedorIncidencias;
   late ProveedorUbicacionSimulado proveedorUbicacion;
   late ProveedorAnimalesMemoria proveedorAnimales;
-
+  late ProveedorAvistamientosMemoria proveedorAvistamientos;
   setUp(() {
+    proveedorAvistamientos = ProveedorAvistamientosMemoria();
+
+    ServicioAvistamientos.configurarProveedorPrueba(proveedorAvistamientos);
     proveedorAnimales = ProveedorAnimalesMemoria()
       ..animales = const <AnimalModelo>[
         AnimalModelo(
@@ -284,7 +300,94 @@ void main() {
     ServicioIncidencias.restaurarProveedor();
     ServicioUbicacionCampus.restaurarProveedor();
   });
+  testWidgets('Incidencia automatica abre el avistamiento original '
+      'y no el mas reciente', (WidgetTester tester) async {
+    const idOriginal = 'avistamiento-original';
+    const idReciente = 'avistamiento-reciente';
 
+    proveedorIncidencias.incidencias = [
+      crearIncidenciaMuestra(
+        id: idIncidencia1,
+        tipo: TipoIncidencia.fueraZona,
+        idAvistamiento: idOriginal,
+        generadaAutomaticamente: true,
+      ),
+    ];
+
+    proveedorAvistamientos.reportes = [
+      AvistamientoModelo(
+        id: idOriginal,
+        idAnimal: idAnimalPrueba,
+        nombreAnimal: 'Canela',
+        observaciones: 'Avistamiento original de la incidencia.',
+        latitud: -1.6548,
+        longitud: -78.6795,
+        fecha: DateTime.parse('2026-12-06T20:00:00Z'),
+        dentroCampus: false,
+        fueraZonaHabitual: true,
+      ),
+      AvistamientoModelo(
+        id: idReciente,
+        idAnimal: idAnimalPrueba,
+        nombreAnimal: 'Canela',
+        observaciones: 'Avistamiento posterior.',
+        latitud: -1.6500,
+        longitud: -78.6700,
+        fecha: DateTime.parse('2026-12-06T21:00:00Z'),
+        dentroCampus: true,
+        fueraZonaHabitual: false,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaGestionIncidencias(
+          perfil: crearPerfil(RolUsuario.administrador),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    final botonDetalle = find.byKey(
+      const Key('incidencia_ver_detalle_$idIncidencia1'),
+    );
+
+    await tester.scrollUntilVisible(
+      botonDetalle,
+      150,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    await tester.tap(botonDetalle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Avistamiento asociado'), findsOneWidget);
+
+    final botonAvistamiento = find.byKey(
+      const ValueKey('incidencia_ver_avistamiento'),
+    );
+
+    expect(botonAvistamiento, findsOneWidget);
+
+    await tester.ensureVisible(botonAvistamiento);
+    await tester.pumpAndSettle();
+
+    await tester.tap(botonAvistamiento);
+    await tester.pumpAndSettle();
+
+    final pantalla = tester.widget<PantallaDetalleAvistamiento>(
+      find.byType(PantallaDetalleAvistamiento),
+    );
+
+    expect(pantalla.avistamiento.id, idOriginal);
+    expect(pantalla.avistamiento.id, isNot(idReciente));
+    expect(pantalla.soloConsulta, isTrue);
+  });
   test('Modelo y servicio validan estado inicial reportada, transiciones RF-16, historial y ausencia de sesión', () async {
     final solicitud = SolicitudRegistroIncidencia(
       idIncidencia: '44444444-4444-4444-8444-444444444444',
@@ -705,23 +808,75 @@ void main() {
 
       expect(find.text('Mis incidencias'), findsOneWidget);
       expect(find.text('Canela'), findsOneWidget);
-      expect(find.text('Chocolate'), findsOneWidget);
 
-      // Usuario general no tiene botones para cambiar estados
+      // Identificar el listado desplazable de incidencias.
+      final listadoIncidencias = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      );
+
+      expect(listadoIncidencias, findsOneWidget);
+
+      // Verificar que el usuario general no puede
+      // cambiar el estado de la primera incidencia.
       expect(
         find.byKey(const Key('incidencia_cambiar_estado_$idIncidencia1')),
         findsNothing,
       );
+
+      // Desplazarse hasta encontrar la segunda incidencia.
+      await tester.scrollUntilVisible(
+        find.text('Chocolate'),
+        150.0,
+        scrollable: listadoIncidencias,
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chocolate'), findsOneWidget);
+
+      // Verificar los permisos de la segunda incidencia.
       expect(
         find.byKey(const Key('incidencia_cambiar_estado_$idIncidencia2')),
         findsNothing,
       );
 
-      // Filtrar por Resuelta
-      await tester.tap(find.byKey(const Key('filtro_incidencia_resuelta')));
+      // Regresar al filtro de incidencias resueltas.
+      final filtroResuelta = find.byKey(
+        const Key('filtro_incidencia_resuelta'),
+      );
+
+      await tester.scrollUntilVisible(
+        filtroResuelta,
+        -150.0,
+        scrollable: listadoIncidencias,
+      );
+
       await tester.pumpAndSettle();
+
+      // Filtrar por Resuelta.
+      await tester.tap(filtroResuelta);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Chocolate'),
+        150.0,
+        scrollable: listadoIncidencias,
+      );
+
+      await tester.pumpAndSettle();
+
       expect(find.text('Chocolate'), findsOneWidget);
       expect(find.text('Canela'), findsNothing);
+
+      // Regresar a los filtros antes de continuar.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('filtro_incidencia_en_atencion')),
+        -150.0,
+        scrollable: listadoIncidencias,
+      );
+
+      await tester.pumpAndSettle();
 
       // Filtrar por En atención (estado vacío con filtro)
       await tester.tap(find.byKey(const Key('filtro_incidencia_en_atencion')));
