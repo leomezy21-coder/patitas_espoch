@@ -1,7 +1,13 @@
 // Patitas ESPOCH — I03 / RF-17. Despacho FCM por solicitud de usuario o Cron.
 // Credenciales únicamente en Supabase Edge Function Secrets (nunca en Flutter).
 // IMPORTANTE: verify_jwt = false requiere los controles de este archivo.
+// SQL 76h: reclamaciones individuales y finalización protegida.
+
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {
+  procesarReclamoFcm,
+  type EstadoFinalFcm,
+} from './reclamos.ts';
 
 const cabeceras = {
   'Access-Control-Allow-Origin': '*',
@@ -15,9 +21,9 @@ const responder = (estado: number, cuerpo: Record<string, unknown>) =>
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const FID_REGEX = /^[A-Za-z0-9_-]{22}$/;
+
 const MAX_INCIDENCIAS_POR_CRON = 3; // MVP: limitar trabajo y duración de una ejecución.
-const SEGUNDOS_LEASE = 300; // Mayor que el tiempo esperado de un lote pequeño.
+const SEGUNDOS_LEASE = 600; // Vigencia de 10 minutos, según SQL 76h.
 
 interface CuentaServicioFirebase {
   project_id: string;
@@ -31,6 +37,8 @@ interface NotificacionReclamada {
   id_usuario: string;
   titulo: string | null;
   mensaje: string | null;
+  id_reclamo: string;
+  intento: number;
 }
 
 interface Incidencia {
@@ -46,9 +54,26 @@ interface Resultado {
   sin_dispositivo: number;
   fallidas: number;
   reclamadas: number;
+  omitidas: number;
 }
 
-type ClienteAdministrador = ReturnType<typeof createClient>;
+type ClienteAdministrador = ReturnType<typeof createClient<any, 'public'>>;
+
+// SQL 72: comprobar disponibilidad con permisos exclusivos del servidor.
+async function incidenciaDisponibleFcm(
+  admin: ClienteAdministrador,
+  idIncidencia: string,
+  idNotificacion: string | null = null,
+): Promise<boolean> {
+  const { data, error } = await admin.rpc('incidencia_fcm_disponible', {
+    p_id_incidencia: idIncidencia,
+    p_id_notificacion: idNotificacion,
+  });
+  if (error || typeof data !== 'boolean') {
+    throw new Error('No se pudo comprobar la disponibilidad de la incidencia.');
+  }
+  return data;
+}
 
 function base64Url(bytes: Uint8Array): string {
   let binario = '';
@@ -117,18 +142,51 @@ async function compararSecretos(recibido: string, esperado: string): Promise<boo
   return diferencia === 0;
 }
 
-async function actualizarEstado(
-  admin: ClienteAdministrador, idNotificacion: string, estado: string,
-): Promise<void> {
-  const { error } = await admin.from('notificaciones')
-    .update({ estado_envio: estado }).eq('id_notificacion', idNotificacion);
-  if (error) throw new Error('No fue posible actualizar el estado del envío.');
+// SQL 76h: comprobar la propiedad y vigencia de la reclamación.
+async function reclamoVigenteFcm(
+  admin: ClienteAdministrador,
+  idIncidencia: string,
+  idNotificacion: string,
+  idReclamo: string,
+): Promise<boolean> {
+  const { data, error } = await admin.rpc('reclamo_fcm_vigente', {
+    p_id_incidencia: idIncidencia,
+    p_id_notificacion: idNotificacion,
+    p_id_reclamo: idReclamo,
+  });
+
+  if (error || typeof data !== 'boolean') {
+    throw new Error('No se pudo comprobar la reclamación FCM.');
+  }
+  return data;
 }
 
-function eventoParaNotificacion(noti: NotificacionReclamada): 'registro' | 'cambio_estado' {
-  // Los títulos se generan en los triggers SQL 22, no provienen del cliente.
+// SQL 76h: la RPC valida y finaliza bajo bloqueo de la notificación.
+async function finalizarNotificacionFcm(
+  admin: ClienteAdministrador,
+  idNotificacion: string,
+  idReclamo: string,
+  estado: EstadoFinalFcm,
+): Promise<boolean> {
+  const { data, error } = await admin.rpc('finalizar_notificacion_fcm', {
+    p_id_notificacion: idNotificacion,
+    p_id_reclamo: idReclamo,
+    p_estado: estado,
+  });
+
+  if (error || typeof data !== 'boolean') {
+    throw new Error('No se pudo finalizar la reclamación FCM.');
+  }
+  return data;
+}
+
+function eventoParaNotificacion(
+  noti: NotificacionReclamada,
+): 'registro' | 'cambio_estado' {
+  // Los títulos se generan en los triggers SQL 22, no en el cliente.
   return String(noti.titulo ?? '').startsWith('Nueva incidencia:')
-    ? 'registro' : 'cambio_estado';
+    ? 'registro'
+    : 'cambio_estado';
 }
 
 async function despacharIncidencia(
@@ -137,36 +195,67 @@ async function despacharIncidencia(
   tokenAccesoFcm: string,
   proyectoFirebase: string,
 ): Promise<Resultado> {
-  const { data: incidencia, error: errorIncidencia } = await admin
-    .from('incidencias')
-    .select('id_incidencia,id_usuario_reporta,tipo,estado')
-    .eq('id_incidencia', idIncidencia).single();
-  if (errorIncidencia || !incidencia) throw new Error('Incidencia no encontrada.');
-
-  // Siempre reclamar en la base de datos; nunca enviar a partir de SELECT directo.
-  const { data, error: errorReclamo } = await admin.rpc('reclamar_notificaciones_fcm_pendientes', {
-    p_id_incidencia: idIncidencia,
-    p_max_reintentos: 3,
-    p_segundos_expiracion_procesando: SEGUNDOS_LEASE,
-  });
-  if (errorReclamo || !Array.isArray(data)) {
-    throw new Error('No se pudo reclamar la cola atómicamente.');
-  }
-  const pendientes = data as NotificacionReclamada[];
   const resultado: Resultado = {
     id_incidencia: idIncidencia,
     enviadas: 0,
     sin_dispositivo: 0,
     fallidas: 0,
-    reclamadas: pendientes.length,
+    reclamadas: 0,
+    omitidas: 0,
   };
+
+  // SQL 72: excluir fichas eliminadas antes de consultar o reclamar.
+  if (!await incidenciaDisponibleFcm(admin, idIncidencia)) {
+    return resultado;
+  }
+
+  const { data: incidencia, error: errorIncidencia } = await admin
+    .from('incidencias')
+    .select('id_incidencia,id_usuario_reporta,tipo,estado')
+    .eq('id_incidencia', idIncidencia)
+    .single();
+
+  if (errorIncidencia || !incidencia) {
+    throw new Error('Incidencia no encontrada.');
+  }
+
+  // SQL 76h: reclamar y obtener el identificador individual de cada intento.
+  const { data, error: errorReclamo } = await admin.rpc(
+    'reclamar_notificaciones_fcm_v2',
+    { p_id_incidencia: idIncidencia },
+  );
+
+  if (errorReclamo || !Array.isArray(data)) {
+    throw new Error('No se pudo reclamar la cola FCM.');
+  }
+
+  // No realizar envíos si la respuesta de la cola es inválida.
+  if (data.some((fila) =>
+    typeof fila?.id_notificacion !== 'string' ||
+    !UUID_REGEX.test(fila.id_notificacion) ||
+    typeof fila?.id_reclamo !== 'string' ||
+    !UUID_REGEX.test(fila.id_reclamo) ||
+    typeof fila?.id_usuario !== 'string' ||
+    !UUID_REGEX.test(fila.id_usuario) ||
+    !Number.isInteger(fila?.intento) ||
+    fila.intento < 1 || fila.intento > 3
+  )) {
+    throw new Error('La cola contiene reclamaciones inválidas.');
+  }
+
+  const pendientes = data as NotificacionReclamada[];
+  resultado.reclamadas = pendientes.length;
+
   if (pendientes.length === 0) return resultado;
 
   const idsUsuarios = [...new Set(pendientes.map((n) => n.id_usuario))];
   const { data: dispositivos, error: errorDispositivos } = await admin
-    .from('dispositivos_fcm').select('id_usuario,token_fcm').in('id_usuario', idsUsuarios);
+    .from('dispositivos_fcm')
+    .select('id_usuario,token_fcm')
+    .in('id_usuario', idsUsuarios);
+
   if (errorDispositivos) {
-    // Las filas siguen en 'procesando' y el lease permite recuperarlas.
+    // Las reclamaciones siguen en procesamiento para su recuperación.
     throw new Error('No fue posible consultar los dispositivos FCM.');
   }
 
@@ -178,73 +267,104 @@ async function despacharIncidencia(
     porUsuario.set(idUsuario, [...(porUsuario.get(idUsuario) ?? []), fid]);
   }
 
-  const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(proyectoFirebase)}/messages:send`;
+  const endpoint =
+    `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(proyectoFirebase)}/messages:send`;
   const datosIncidencia = incidencia as Incidencia;
 
   for (const noti of pendientes) {
-    const fids = porUsuario.get(noti.id_usuario) ?? [];
-    if (fids.length === 0) {
-      await actualizarEstado(admin, noti.id_notificacion, 'sin_dispositivo');
-      resultado.sin_dispositivo++;
-      continue;
-    }
+    const estado = await procesarReclamoFcm({
+      dispositivos: porUsuario.get(noti.id_usuario) ?? [],
 
-    let entregadoAFCM = false;
-    for (const fid of fids) {
-      // El Flutter del proyecto registra FID; no inferir tokens legados por longitud.
-      if (!FID_REGEX.test(fid)) continue;
-      try {
+      // Validar antes de cada intento de envío a un dispositivo.
+      validar: () => reclamoVigenteFcm(
+        admin,
+        idIncidencia,
+        noti.id_notificacion,
+        noti.id_reclamo,
+      ),
+
+      // Nunca actualizar estado_envio directamente.
+      finalizar: (estadoFinal) => finalizarNotificacionFcm(
+        admin,
+        noti.id_notificacion,
+        noti.id_reclamo,
+        estadoFinal,
+      ),
+
+      enviar: async (fid) => {
         const respuesta = await fetch(endpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${tokenAccesoFcm}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ message: {
-            fid,
-            notification: {
-              title: String(noti.titulo ?? 'Patitas ESPOCH'),
-              body: String(noti.mensaje ?? ''),
+          body: JSON.stringify({
+            message: {
+              fid,
+              notification: {
+                title: String(noti.titulo ?? 'Patitas ESPOCH'),
+                body: String(noti.mensaje ?? ''),
+              },
+              data: {
+                id_incidencia: idIncidencia,
+                id_notificacion: noti.id_notificacion,
+                evento: eventoParaNotificacion(noti),
+                estado: String(datosIncidencia.estado ?? ''),
+                tipo: String(datosIncidencia.tipo ?? ''),
+              },
+              android: {
+                priority: 'high',
+                notification: { channel_id: 'patitas_alertas_v1' },
+              },
             },
-            data: {
-              id_incidencia: idIncidencia,
-              id_notificacion: noti.id_notificacion,
-              evento: eventoParaNotificacion(noti),
-              estado: String(datosIncidencia.estado ?? ''),
-              tipo: String(datosIncidencia.tipo ?? ''),
-            },
-            android: {
-              priority: 'high',
-              notification: { channel_id: 'patitas_alertas_v1' },
-            },
-          } }),
+          }),
           signal: AbortSignal.timeout(10000),
         });
-        // Un HTTP 2xx indica aceptación por FCM, no entrega física garantizada.
-        if (respuesta.ok) entregadoAFCM = true;
-      } catch {
-        // Error temporal: se intenta con los demás dispositivos del destinatario.
-      }
-    }
 
-    await actualizarEstado(admin, noti.id_notificacion, entregadoAFCM ? 'enviado' : 'error');
-    if (entregadoAFCM) resultado.enviadas++;
-    else resultado.fallidas++;
+        // HTTP 2xx indica aceptación por FCM, no entrega física garantizada.
+        return respuesta.ok;
+      },
+    });
+
+    switch (estado) {
+      case 'enviado':
+        resultado.enviadas++;
+        break;
+      case 'sin_dispositivo':
+        resultado.sin_dispositivo++;
+        break;
+      case 'error':
+        resultado.fallidas++;
+        break;
+      case 'omitido':
+        resultado.omitidas++;
+        break;
+    }
   }
 
-  const { error: errorBitacora } = await admin.from('sincronizaciones_incidencias').insert({
-    id_incidencia: idIncidencia,
-    servicio: 'fcm',
-    estado: resultado.fallidas === 0 ? 'enviado' : resultado.enviadas > 0 ? 'parcial' : 'error',
-    datos_enviados: {
-      destinatarios: idsUsuarios.length,
-      reclamadas: resultado.reclamadas,
-    },
-    respuesta: `enviadas=${resultado.enviadas}, sin_dispositivo=${resultado.sin_dispositivo}, fallidas=${resultado.fallidas}`,
-    fecha_envio: new Date().toISOString(),
-    reintentos: 0,
-  });
-  if (errorBitacora) throw new Error('El envío finalizó, pero falló su registro de auditoría.');
+  // Conservar la auditoría original del despacho.
+  // Las reclamaciones individuales se conservan como historial de intentos.
+  const { error: errorBitacora } = await admin
+    .from('sincronizaciones_incidencias')
+    .insert({
+      id_incidencia: idIncidencia,
+      servicio: 'fcm',
+      estado: resultado.fallidas > 0
+        ? (resultado.enviadas > 0 ? 'parcial' : 'error')
+        : (resultado.omitidas > 0 ? 'parcial' : 'enviado'),
+      datos_enviados: {
+        destinatarios: idsUsuarios.length,
+        reclamadas: resultado.reclamadas,
+        omitidas: resultado.omitidas,
+      },
+      respuesta: `enviadas=${resultado.enviadas}, sin_dispositivo=${resultado.sin_dispositivo}, fallidas=${resultado.fallidas}, omitidas=${resultado.omitidas}`,
+      fecha_envio: new Date().toISOString(),
+      reintentos: 0,
+    });
+
+  if (errorBitacora) {
+    throw new Error('El despacho finalizó, pero falló su auditoría.');
+  }
   return resultado;
 }
 
@@ -312,6 +432,15 @@ Deno.serve(async (peticion: Request) => {
     if (!UUID_REGEX.test(idIncidencia) || !['registro', 'cambio_estado'].includes(evento)) {
       return responder(400, { mensaje: 'Incidencia o evento inválido.' });
     }
+    // No revelar ni despachar incidencias de fichas eliminadas.
+    try {
+      if (!await incidenciaDisponibleFcm(admin, idIncidencia)) {
+        return responder(404, { success: false, mensaje: 'Incidencia no encontrada.' });
+      }
+    } catch {
+      return responder(503, { success: false, mensaje: 'No se pudo comprobar la incidencia.' });
+    }
+
     const { data: incidencia, error: errorIncidencia } = await admin.from('incidencias')
       .select('id_usuario_reporta').eq('id_incidencia', idIncidencia).single();
     if (errorIncidencia || !incidencia) {
@@ -329,6 +458,10 @@ Deno.serve(async (peticion: Request) => {
       return responder(503, { success: false, mensaje: 'Firebase sin configurar.' });
     }
     try {
+      // Revalidar tras comprobar los permisos y antes de solicitar el token OAuth.
+      if (!await incidenciaDisponibleFcm(admin, idIncidencia)) {
+        return responder(404, { success: false, mensaje: 'Incidencia no encontrada.' });
+      }
       const credencial = JSON.parse(firebaseJson) as CuentaServicioFirebase;
       if (credencial?.project_id !== 'patitas-espoch' ||
           !credencial.client_email || !credencial.private_key) {
@@ -394,5 +527,6 @@ Deno.serve(async (peticion: Request) => {
     enviadas: resultados.reduce((a, r) => a + r.enviadas, 0),
     fallidas: resultados.reduce((a, r) => a + r.fallidas, 0),
     sin_dispositivo: resultados.reduce((a, r) => a + r.sin_dispositivo, 0),
+    omitidas: resultados.reduce((a, r) => a + r.omitidas, 0),
   });
 });

@@ -7,6 +7,7 @@ import '../servicios/servicio_incidencias.dart';
 import '../tema/tema_patitas.dart';
 import 'pantalla_registro_incidencia.dart';
 import '../servicios/servicio_perfil_usuario.dart';
+import '../componentes/tarjeta_avistamiento_incidencia.dart';
 
 /// Pantalla de consulta, seguimiento y gestión de estados de incidencias (RF-16).
 /// - Usuario general: consulta únicamente sus incidencias reportadas y su historial.
@@ -244,6 +245,8 @@ class _PantallaGestionIncidenciasEstado
       ),
       builder: (contextoHoja) => _HojaDetalleIncidencia(
         incidenciaInicial: base,
+
+        perfil: widget.perfil,
         puedeGestionarEstados: _puedeGestionarEstados,
         alCambiarEstado: (incidenciaActual) async {
           final actualizada = await _ejecutarCambioEstado(incidenciaActual);
@@ -773,7 +776,13 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
                   _InsigniaEstadoIncidencia(estado: incidencia.estado),
                 ],
               ),
+
               const SizedBox(height: 8),
+
+              _InsigniaOrigenIncidencia(incidencia: incidencia),
+
+              const SizedBox(height: 8),
+
               Text(
                 incidencia.descripcion,
                 maxLines: 3,
@@ -864,12 +873,14 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
 }
 
 class _HojaDetalleIncidencia extends StatefulWidget {
+  final PerfilUsuarioModelo perfil;
   final IncidenciaModelo incidenciaInicial;
   final bool puedeGestionarEstados;
   final Future<IncidenciaModelo?> Function(IncidenciaModelo) alCambiarEstado;
   final ValueChanged<IncidenciaModelo> alActualizarDetalle;
 
   const _HojaDetalleIncidencia({
+    required this.perfil,
     required this.incidenciaInicial,
     required this.puedeGestionarEstados,
     required this.alCambiarEstado,
@@ -935,6 +946,7 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
   @override
   Widget build(BuildContext context) {
     final accionSiguiente = _incidencia.estado.etiquetaAccionSiguiente;
+
     final historial = _incidencia.historial;
 
     return SafeArea(
@@ -960,6 +972,11 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
               ],
             ),
             const Divider(height: 22),
+
+            _InsigniaOrigenIncidencia(incidencia: _incidencia),
+
+            const SizedBox(height: 12),
+
             _filaDetalle('Animal:', _incidencia.nombreAnimal),
             if (_incidencia.identificadorAnimal != null &&
                 _incidencia.identificadorAnimal!.trim().isNotEmpty)
@@ -992,6 +1009,17 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
                 'Coordenadas GPS:',
                 _incidencia.coordenadasVisibles!,
               ),
+            if (!_cargandoDetalle && _errorDetalle == null) ...[
+              const SizedBox(height: 14),
+
+              TarjetaAvistamientoIncidencia(
+                key: ValueKey('avistamiento_incidencia_${_incidencia.id}'),
+                incidencia: _incidencia,
+                perfil: widget.perfil,
+              ),
+
+              const SizedBox(height: 14),
+            ],
             const SizedBox(height: 14),
             Row(
               children: [
@@ -1127,3 +1155,59 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
     );
   }
 }
+
+/// Identifica si una incidencia fue reportada
+/// manualmente o generada por el sistema de geocercas.
+class _InsigniaOrigenIncidencia extends StatelessWidget {
+  final IncidenciaModelo incidencia;
+
+  const _InsigniaOrigenIncidencia({required this.incidencia});
+
+  @override
+  Widget build(BuildContext context) {
+    final automatica = incidencia.generadaAutomaticamente;
+
+    final colorFondo = automatica
+        ? const Color(0xFFE6F4EC)
+        : const Color(0xFFF5F0E7);
+
+    final colorTexto = automatica
+        ? TemaPatitas.colorVerdeEsmeralda
+        : TemaPatitas.colorTextoSecundario;
+
+    return Container(
+      key: ValueKey('origen_incidencia_${incidencia.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorFondo,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            automatica
+                ? Icons.location_on_outlined
+                : Icons.person_outline_rounded,
+            size: 16,
+            color: colorTexto,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              incidencia.origenVisible,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: colorTexto,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Identifica si una incidencia fue reportada
+/// manualmente o generada por el sistema de geocercas.

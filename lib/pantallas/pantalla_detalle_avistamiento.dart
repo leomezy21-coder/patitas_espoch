@@ -18,12 +18,14 @@ class PantallaDetalleAvistamiento extends StatefulWidget {
   final AvistamientoModelo avistamiento;
   final PerfilUsuarioModelo perfil;
   final TileProvider? proveedorTeselasMapa;
+  final bool soloConsulta;
 
   const PantallaDetalleAvistamiento({
     super.key,
     required this.avistamiento,
     required this.perfil,
     this.proveedorTeselasMapa,
+    this.soloConsulta = false,
   });
 
   @override
@@ -44,6 +46,7 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
   }
 
   Future<void> _completarFoto() async {
+    if (widget.soloConsulta) return;
     if (_cargando) return;
     setState(() => _cargando = true);
     final confirmado = await Navigator.of(context).push<bool>(

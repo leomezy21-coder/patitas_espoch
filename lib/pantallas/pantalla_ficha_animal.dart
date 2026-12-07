@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../componentes/componentes_animales_patitas.dart';
 import '../componentes/avistamientos_recientes.dart';
+import '../componentes/dialogo_eliminar_ficha_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -23,6 +24,53 @@ import 'vista_mapa_campus.dart';
 
 //fin del open router
 /// Ficha remota con revision administrativa y evaluaciones separadas por rol.
+Future<bool?> confirmarDesarchivadoFichaAnimal(
+  BuildContext context,
+  String nombre,
+) {
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (contexto) => AlertDialog(
+      backgroundColor: ColoresAnimalesPatitas.crema,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      icon: const Icon(
+        Icons.unarchive_outlined,
+        color: ColoresAnimalesPatitas.verde,
+        size: 42,
+      ),
+      title: const Text(
+        'Desarchivar ficha',
+        style: TextStyle(
+          color: ColoresAnimalesPatitas.cafe,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      content: Text(
+        '¿Deseas desarchivar la ficha de $nombre?\n\n'
+        'Volverá a aparecer en el catálogo de fichas activas '
+        'y conservará toda su información registrada.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(contexto).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('confirmar_desarchivar_ficha'),
+          onPressed: () => Navigator.of(contexto).pop(true),
+          style: FilledButton.styleFrom(
+            backgroundColor: ColoresAnimalesPatitas.verde,
+            foregroundColor: Colors.white,
+          ),
+          icon: const Icon(Icons.unarchive_outlined),
+          label: const Text('Desarchivar'),
+        ),
+      ],
+    ),
+  );
+}
+
 class PantallaFichaAnimal extends StatefulWidget {
   final AnimalModelo animal;
   final PerfilUsuarioModelo? perfil;
@@ -46,6 +94,14 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
   late AnimalModelo animal = widget.animal;
   bool _cargando = false;
   bool _archivando = false;
+  bool _desarchivando = false;
+  bool _eliminando = false;
+  bool _eliminada = false;
+
+  bool get _puedeEliminarFicha =>
+      widget.perfil?.activo == true &&
+      widget.perfil?.rolActivo == RolUsuario.administrador &&
+      !animal.activo && !animal.esDemostracion && !_eliminada;
   String? _error;
   //openrouter
   bool _probandoRuta = false;
@@ -190,7 +246,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
 
   //fin del open router
   Future<void> _recargar() async {
-    if (_cargando) return;
+    if (_cargando || _eliminando || _eliminada) return;
     setState(() {
       _cargando = true;
       _error = null;
@@ -272,7 +328,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
 
   Future<void> _archivarFicha() async {
     final perfilActual = widget.perfil;
-    if (_archivando ||
+    if (_archivando || _desarchivando || _eliminando || _eliminada || _cargando ||
         perfilActual == null ||
         !perfilActual.activo ||
         perfilActual.rol != RolUsuario.administrador ||
@@ -329,6 +385,116 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     }
   }
 
+  Future<void> _desarchivarFicha() async {
+    final perfilActual = widget.perfil;
+
+    // Validar los permisos y el estado de la ficha.
+    if (_desarchivando || _eliminando || _eliminada ||
+        _archivando ||
+        _cargando ||
+        perfilActual == null ||
+        !perfilActual.activo ||
+        perfilActual.rolActivo != RolUsuario.administrador ||
+        animal.activo ||
+        animal.esDemostracion) {
+      return;
+    }
+
+    setState(() => _desarchivando = true);
+
+    try {
+      // Solicitar confirmación al administrador.
+
+      final confirmar = await confirmarDesarchivadoFichaAnimal(
+        context,
+        animal.nombre,
+      );
+
+      if (!mounted || confirmar != true) return;
+
+      // Volver a comprobar los permisos después del diálogo.
+      if (widget.perfil?.activo != true ||
+          widget.perfil?.rolActivo != RolUsuario.administrador ||
+          animal.activo) {
+        return;
+      }
+
+      // Restaurar mediante Supabase.
+      final actualizada = await ServicioAnimales.proveedor.desarchivar(
+        animal.id,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        animal = actualizada;
+      });
+
+      // Notificar al catálogo que la ficha cambió.
+      ServicioAnimales.notificarCambio();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ficha desarchivada correctamente.'),
+          backgroundColor: ColoresAnimalesPatitas.verde,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _desarchivando = false);
+      }
+    }
+  }
+
+  Future<void> _eliminarFicha() async {
+    if (!_puedeEliminarFicha ||
+        _eliminando ||
+        _archivando ||
+        _desarchivando ||
+        _cargando ||
+        _error != null) {
+      return;
+    }
+    final id = animal.id;
+    final idUsuario = widget.perfil?.idUsuario;
+    setState(() => _eliminando = true);
+    try {
+      final motivo = await confirmarEliminacionFichaAnimal(context, animal.nombre);
+      if (!mounted || motivo == null) return;
+      if (!_puedeEliminarFicha ||
+          animal.id != id ||
+          widget.perfil?.idUsuario != idUsuario ||
+          _error != null) {
+        return;
+      }
+      await ServicioAnimales.eliminarFicha(
+        id, motivo: motivo, confirmacion: 'ELIMINAR',
+      );
+      if (!mounted) return;
+      setState(() => _eliminada = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ficha eliminada correctamente.')),
+      );
+      if (ModalRoute.of(context)?.isCurrent == true &&
+          Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _eliminando = false);
+    }
+  }
+
   void _mostrarAvisoPendiente(
     BuildContext contexto,
     String titulo,
@@ -360,6 +526,12 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
 
   @override
   Widget build(BuildContext context) {
+    if (_eliminada) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Ficha eliminada')),
+        body: const Center(child: Text('La ficha ya no está disponible.')),
+      );
+    }
     return Scaffold(
       backgroundColor: ColoresAnimalesPatitas.crema,
       appBar: AppBar(
@@ -376,7 +548,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           if (widget.perfil != null)
             IconButton(
               tooltip: 'Actualizar ficha',
-              onPressed: _cargando ? null : _recargar,
+              onPressed: _cargando || _eliminando ? null : _recargar,
               icon: const Icon(Icons.refresh),
             ),
         ],
@@ -385,7 +557,9 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: _cargando
+      body: _eliminando
+          ? const Center(child: CircularProgressIndicator())
+          : _cargando
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? Center(
@@ -633,7 +807,39 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           icono: Icons.archive_outlined,
           colorFondoIcono: const Color(0xFFFEE2E2),
           colorIcono: const Color(0xFF991B1B),
-          alPresionar: _archivando ? null : _archivarFicha,
+          alPresionar: _archivando || _desarchivando || _eliminando || _cargando
+              ? null
+              : _archivarFicha,
+        ),
+      if (perfilActual.activo &&
+          perfilActual.rolActivo == RolUsuario.administrador &&
+          !animal.activo &&
+          !animal.esDemostracion)
+        _construirBotonAccionSecundaria(
+          key: const ValueKey('boton_desarchivar_ficha'),
+          etiqueta: 'Desarchivar ficha',
+          subtitulo: _desarchivando
+              ? 'Restaurando ficha...'
+              : 'Restaurar la ficha al catálogo de animales activos',
+          icono: Icons.unarchive_outlined,
+          colorFondoIcono: const Color(0xFFD8F3DC),
+          colorIcono: ColoresAnimalesPatitas.verde,
+          alPresionar: _desarchivando || _archivando || _eliminando || _cargando
+              ? null
+              : _desarchivarFicha,
+        ),
+      if (_puedeEliminarFicha)
+        _construirBotonAccionSecundaria(
+          key: const ValueKey('boton_eliminar_ficha'),
+          etiqueta: 'Eliminar ficha',
+          subtitulo: _eliminando
+              ? 'Eliminando ficha...'
+              : 'Retirar definitivamente la ficha conservando el historial',
+          icono: Icons.delete_forever_outlined,
+          colorFondoIcono: const Color(0xFFFEE2E2),
+          colorIcono: const Color(0xFF991B1B),
+          alPresionar: _eliminando || _desarchivando || _archivando || _cargando
+              ? null : _eliminarFicha,
         ),
       if (perfilActual.rol.puedeValidarSalud) ...[
         _construirBotonAccionSecundaria(
