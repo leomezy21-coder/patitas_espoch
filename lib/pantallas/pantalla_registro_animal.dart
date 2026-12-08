@@ -249,188 +249,410 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
     }
   }
 
+  InputDecoration _decoracionCampoRegistro({
+    required String etiqueta,
+    required IconData icono,
+    bool multilinea = false,
+  }) {
+    final colorError = Theme.of(context).colorScheme.error;
+
+    return InputDecoration(
+      labelText: multilinea ? null : etiqueta,
+      label: multilinea
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icono, size: 18, color: TemaPatitas.colorNaranjaPrimario),
+                const SizedBox(width: 8),
+                Text(etiqueta),
+              ],
+            )
+          : null,
+      isDense: true,
+      alignLabelWithHint: multilinea,
+      filled: true,
+      fillColor: Colors.white,
+      prefixIcon: multilinea
+          ? null
+          : Icon(icono, size: 22, color: TemaPatitas.colorNaranjaPrimario),
+      prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      counterStyle: const TextStyle(
+        fontSize: 11,
+        color: TemaPatitas.colorMarronOscuro,
+      ),
+      labelStyle: const TextStyle(
+        color: TemaPatitas.colorMarronOscuro,
+        fontWeight: FontWeight.w600,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: Color(0xFFFFBD8E)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(
+          color: TemaPatitas.colorNaranjaPrimario,
+          width: 2,
+        ),
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: const BorderSide(color: Color(0xFFD8CEC4)),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: colorError),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: colorError, width: 2),
+      ),
+    );
+  }
+
+  Widget _encabezadoRegistro() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.97),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFFFBD8E)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFDEB6),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.pets_rounded,
+                  size: 24,
+                  color: TemaPatitas.colorNaranjaPrimario,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Agregar otro animalito',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: TemaPatitas.colorMarronOscuro,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Comparte sus datos básicos. La revisión y las evaluaciones se realizarán después.',
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.4,
+              color: TemaPatitas.colorMarronOscuro,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _seccionFotografia(bool editable) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.97),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFFFBD8E)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF0DF),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 25,
+                  color: TemaPatitas.colorNaranjaPrimario,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Fotografía del animal',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: TemaPatitas.colorMarronOscuro,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Obligatoria · Hasta 5 MB',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: TemaPatitas.colorMarronOscuro,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_foto != null) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.memory(
+                _foto!,
+                height: 180,
+                fit: BoxFit.cover,
+                errorBuilder: (_, error, traza) =>
+                    const Text('Fotografía seleccionada'),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const ValueKey('seleccionar_foto_animal'),
+            onPressed: editable && !_seleccionando ? _seleccionarFoto : null,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: const Color(0xFFFFF6E9),
+              foregroundColor: TemaPatitas.colorMarronOscuro,
+              minimumSize: const Size(0, 48),
+              side: const BorderSide(color: TemaPatitas.colorNaranjaPrimario),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+            label: Text(
+              _seleccionando
+                  ? 'Abriendo fotografías…'
+                  : _foto == null
+                  ? 'Seleccionar fotografía'
+                  : 'Cambiar fotografía',
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Formatos permitidos: JPG, PNG o WebP',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              color: TemaPatitas.colorMarronOscuro,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final editable = !_guardando && _solicitud == null;
+
     return PopScope(
       canPop: !_guardando,
       child: Scaffold(
         backgroundColor: TemaPatitas.colorCremaFondo,
-        appBar: AppBar(title: const Text('Registrar animal')),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Form(
-                  key: _formulario,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'Agregar otro animalito',
-                        style: TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w800,
-                          color: TemaPatitas.colorMarronOscuro,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Comparte sus datos básicos. La revisión y las evaluaciones se realizarán después.',
-                      ),
-                      const SizedBox(height: 20),
-                      TextFormField(
-                        key: const ValueKey('animal_nombre'),
-                        controller: _nombre,
-                        enabled: editable,
-                        maxLength: 100,
-                        decoration: decoracionCampoAutenticacion(
-                          etiqueta: 'Nombre del animal',
-                          iconoPrefijo: Icons.pets,
-                        ),
-                        validator: (v) => (v?.trim().isEmpty ?? true)
-                            ? 'Ingresa el nombre del animal'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: const ValueKey('animal_especie'),
-                        initialValue: _especie,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Tipo de animal',
-                        ),
-                        items: const ['Perro', 'Gato']
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: editable
-                            ? (v) => setState(() => _especie = v)
-                            : null,
-                        validator: (v) =>
-                            v == null ? 'Selecciona el tipo de animal' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _raza,
-                        enabled: editable,
-                        maxLength: 100,
-                        decoration: const InputDecoration(
-                          labelText: 'Raza (opcional)',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: const ValueKey('animal_sexo'),
-                        initialValue: _sexo,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Sexo'),
-                        items: const ['Macho', 'Hembra', 'No identificado']
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: editable
-                            ? (v) => setState(() => _sexo = v)
-                            : null,
-                        validator: (v) =>
-                            v == null ? 'Selecciona el sexo' : null,
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _descripcion,
-                        enabled: editable,
-                        maxLength: 2000,
-                        maxLines: 4,
-                        decoration: const InputDecoration(
-                          labelText: 'Descripción (opcional)',
-                          alignLabelWithHint: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_foto != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: Image.memory(
-                              _foto!,
-                              height: 180,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, error, traza) =>
-                                  const Text('Fotografía seleccionada'),
-                            ),
+        appBar: AppBar(
+          backgroundColor: TemaPatitas.colorCremaFondo,
+          foregroundColor: TemaPatitas.colorMarronOscuro,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          title: const Text(
+            'Registrar animal',
+            style: TextStyle(fontWeight: FontWeight.w900),
+          ),
+        ),
+        body: Container(
+          decoration: const BoxDecoration(
+            image: DecorationImage(
+              image: AssetImage('assets/imagenes/fondo_autenticacion.png'),
+              fit: BoxFit.cover,
+            ),
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Form(
+                    key: _formulario,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _encabezadoRegistro(),
+                        const SizedBox(height: 14),
+
+                        TextFormField(
+                          key: const ValueKey('animal_nombre'),
+                          controller: _nombre,
+                          enabled: editable,
+                          maxLength: 100,
+                          decoration: _decoracionCampoRegistro(
+                            etiqueta: 'Nombre del animal',
+                            icono: Icons.pets_rounded,
                           ),
+                          validator: (v) => (v?.trim().isEmpty ?? true)
+                              ? 'Ingresa el nombre del animal'
+                              : null,
                         ),
-                      OutlinedButton.icon(
-                        key: const ValueKey('seleccionar_foto_animal'),
-                        onPressed: editable && !_seleccionando
-                            ? _seleccionarFoto
-                            : null,
-                        icon: const Icon(Icons.add_photo_alternate_outlined),
-                        label: Text(
-                          _seleccionando
-                              ? 'Abriendo fotografías…'
-                              : _foto == null
-                              ? 'Seleccionar fotografía'
-                              : 'Cambiar fotografía',
-                        ),
-                      ),
-                      const Text(
-                        'Fotografía obligatoria · JPG, PNG o WebP · Hasta 5 MB',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
+
+                        const SizedBox(height: 8),
+
+                        DropdownButtonFormField<String>(
+                          key: const ValueKey('animal_especie'),
+                          initialValue: _especie,
+                          isExpanded: true,
+                          dropdownColor: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          decoration: _decoracionCampoRegistro(
+                            etiqueta: 'Tipo de animal',
+                            icono: Icons.pets_outlined,
                           ),
-                        ),
-                      if (_solicitud != null &&
-                          !_guardando &&
-                          !_registroConfirmado)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 12),
-                          child: Text(
-                            'Reintenta el guardado para confirmar este registro. Conservamos tus datos y la fotografía.',
-                          ),
-                        ),
-                      const SizedBox(height: 18),
-                      FilledButton(
-                        key: const ValueKey('guardar_animal'),
-                        style: estiloBotonPrimarioNaranja(),
-                        onPressed:
-                            _guardando || _seleccionando || _registroConfirmado
-                            ? null
-                            : _guardar,
-                        child: _guardando
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
+                          items: const ['Perro', 'Gato']
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
                               )
-                            : Text(
-                                _registroConfirmado
-                                    ? 'Registro guardado'
-                                    : _solicitud == null
-                                    ? 'Guardar'
-                                    : 'Reintentar guardado',
+                              .toList(),
+                          onChanged: editable
+                              ? (v) => setState(() => _especie = v)
+                              : null,
+                          validator: (v) =>
+                              v == null ? 'Selecciona el tipo de animal' : null,
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        TextFormField(
+                          controller: _raza,
+                          enabled: editable,
+                          maxLength: 100,
+                          decoration: _decoracionCampoRegistro(
+                            etiqueta: 'Raza (opcional)',
+                            icono: Icons.sell_outlined,
+                          ),
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        DropdownButtonFormField<String>(
+                          key: const ValueKey('animal_sexo'),
+                          initialValue: _sexo,
+                          isExpanded: true,
+                          dropdownColor: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          decoration: _decoracionCampoRegistro(
+                            etiqueta: 'Sexo',
+                            icono: Icons.transgender,
+                          ),
+                          items: const ['Macho', 'Hembra', 'No identificado']
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                          onChanged: editable
+                              ? (v) => setState(() => _sexo = v)
+                              : null,
+                          validator: (v) =>
+                              v == null ? 'Selecciona el sexo' : null,
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        TextFormField(
+                          controller: _descripcion,
+                          enabled: editable,
+                          maxLength: 2000,
+                          maxLines: 3,
+                          decoration: _decoracionCampoRegistro(
+                            etiqueta: 'Descripción (opcional)',
+                            icono: Icons.notes_rounded,
+                            multilinea: true,
+                          ),
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        _seccionFotografia(editable),
+
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
                               ),
-                      ),
-                    ],
+                            ),
+                          ),
+
+                        if (_solicitud != null &&
+                            !_guardando &&
+                            !_registroConfirmado)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 12),
+                            child: Text(
+                              'Reintenta el guardado para confirmar este registro. Conservamos tus datos y la fotografía.',
+                            ),
+                          ),
+
+                        const SizedBox(height: 18),
+
+                        FilledButton(
+                          key: const ValueKey('guardar_animal'),
+                          style: estiloBotonPrimarioNaranja(),
+                          onPressed:
+                              _guardando ||
+                                  _seleccionando ||
+                                  _registroConfirmado
+                              ? null
+                              : _guardar,
+                          child: _guardando
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  _registroConfirmado
+                                      ? 'Registro guardado'
+                                      : _solicitud == null
+                                      ? 'Guardar'
+                                      : 'Reintentar guardado',
+                                ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
