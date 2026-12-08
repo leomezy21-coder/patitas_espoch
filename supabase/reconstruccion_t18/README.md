@@ -23,6 +23,7 @@ funciones, restricciones y permisos.
 4. 03_permisos_columnas.sql
 5. 04_datos_iniciales.sql
 6. 05_autenticacion_y_cron.sql
+7. 06_editar_nombre_usuario.sql
 
 Ejecutar mediante psql como postgres, con ON_ERROR_STOP=1
 y --single-transaction por cada archivo.
@@ -34,7 +35,8 @@ sobre esta base consolidada.
 ## Resultados comprobados
 
 - 29 tablas con RLS habilitado.
-- 138 funciones SQL.
+- 138 funciones SQL en la validacion inicial.
+- Una funcion adicional de edicion del nombre, validada posteriormente en el entorno local.
 - 3 roles iniciales.
 - 19 zonas y 19 geocercas.
 - Creacion automatica de perfiles institucionales.
