@@ -1,4 +1,4 @@
-package com.example.patitas_espoch
+package ec.edu.espoch.patitas
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

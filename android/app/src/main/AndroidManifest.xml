@@ -14,7 +14,7 @@
         android:required="false" />
 
     <application
-        android:label="patitas_espoch"
+        android:label="Patitas ESPOCH"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 <!-- notificaciones push -->

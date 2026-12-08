@@ -51,7 +51,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyAoNG5loBzWhbUHhs3I7Oh3O4yWVKb4I2M',
-    appId: '1:260315922943:android:fe4917ae79d806c5dc27ca',
+    appId: '1:260315922943:android:f020323448a63d89dc27ca',
     messagingSenderId: '260315922943',
     projectId: 'patitas-espoch',
     storageBucket: 'patitas-espoch.firebasestorage.app',
