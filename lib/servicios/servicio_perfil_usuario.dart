@@ -222,31 +222,14 @@ abstract final class ServicioPerfilUsuario {
       throw StateError('No existe una sesión válida.');
     }
 
-    final resultados = await Future.wait<int>([
-      // Contar avistamientos propios.
-      cliente
-          .from('avistamientos')
-          .count(CountOption.exact)
-          .eq('id_usuario', idUsuario),
-
-      // Contar incidencias reportadas por el usuario.
-      cliente
-          .from('incidencias')
-          .count(CountOption.exact)
-          .eq('id_usuario_reporta', idUsuario),
-
-      // Contar animales activos registrados por el usuario.
-      cliente
-          .from('animales')
-          .count(CountOption.exact)
-          .eq('registrado_por', idUsuario)
-          .eq('activo', true),
-    ]);
+    final estadisticas = Map<String, dynamic>.from(
+      await cliente.rpc('obtener_estadisticas_perfil_seguras') as Map,
+    );
 
     return EstadisticasPerfil(
-      avistamientos: resultados[0],
-      incidencias: resultados[1],
-      animales: resultados[2],
+      avistamientos: (estadisticas['avistamientos'] as num).toInt(),
+      incidencias: (estadisticas['incidencias'] as num).toInt(),
+      animales: (estadisticas['animales'] as num).toInt(),
     );
   }
 
@@ -269,28 +252,10 @@ abstract final class ServicioPerfilUsuario {
     int inicio = 0;
 
     while (true) {
-      final datos = await cliente
-          .from('incidencias')
-          .select('''
-          id_incidencia,
-          id_animal,
-          id_avistamiento,
-          id_usuario_reporta,
-          id_usuario_responsable,
-         id_zona,
-tipo,
-generada_automaticamente,
-descripcion,
-estado,
-          fecha_registro,
-          fecha_actualizacion,
-          fecha_resolucion,
-          animal:animales(nombre, identificador, especie)
-        ''')
-          .eq('id_usuario_reporta', idUsuario)
-          .order('fecha_registro', ascending: false)
-          .order('id_incidencia', ascending: false)
-          .range(inicio, inicio + tamanioPagina - 1);
+      final datos = await cliente.rpc(
+        'listar_mis_incidencias_seguras',
+        params: {'p_limite': tamanioPagina, 'p_desplazamiento': inicio},
+      ) as List;
 
       for (final fila in datos) {
         final mapa = Map<String, dynamic>.from(fila);
