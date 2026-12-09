@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
 import 'dart:typed_data';
 
 /// Motivos tipados por los que un codigo leido o ingresado es rechazado.
@@ -70,60 +72,49 @@ class ProveedorImagenQrQuickChart implements ProveedorImagenQr {
 
   @override
   Future<Uint8List> descargarImagenQr(Uri url) async {
-    final cliente = HttpClient()..connectionTimeout = tiempoEspera;
+    final cliente = http.Client();
+
     try {
-      final solicitud = await cliente.getUrl(url).timeout(tiempoEspera);
-      solicitud.headers.set(HttpHeaders.acceptHeader, 'image/png');
-      final respuesta = await solicitud.close().timeout(tiempoEspera);
+      final respuesta = await cliente
+          .get(url, headers: {'Accept': 'image/png'})
+          .timeout(tiempoEspera);
 
       if (respuesta.statusCode == 429) {
         throw const ExcepcionQrAnimal(
-          'El servicio QuickChart alcanzó temporalmente su límite de solicitudes '
-          '(plan gratuito: 60 por minuto / 1 000 al mes). Espera unos segundos y vuelve a intentar.',
+          'QuickChart alcanzo su limite temporal. Intenta nuevamente.',
           esLimiteProveedor: true,
         );
       }
 
       if (respuesta.statusCode < 200 || respuesta.statusCode >= 300) {
         throw ExcepcionQrAnimal(
-          'No se pudo obtener la imagen QR desde QuickChart (código HTTP ${respuesta.statusCode}).',
+          'QuickChart: error HTTP ${respuesta.statusCode}.',
         );
       }
 
-      final constructorBytes = BytesBuilder(copy: false);
-      await for (final fragmento in respuesta.timeout(tiempoEspera)) {
-        constructorBytes.add(fragmento);
-      }
-      final bytes = constructorBytes.takeBytes();
+      final bytes = respuesta.bodyBytes;
+
       if (!ServicioQrAnimales.esImagenPngValida(bytes)) {
         throw const ExcepcionQrAnimal(
-          'La respuesta recibida para el código QR no es una imagen PNG válida.',
+          'La respuesta no es una imagen PNG valida.',
         );
       }
+
       return bytes;
     } on ExcepcionQrAnimal {
       rethrow;
     } on TimeoutException {
       throw const ExcepcionQrAnimal(
-        'Tiempo de espera agotado al generar el código QR. Verifica tu conexión e inténtalo de nuevo.',
+        'Tiempo de espera agotado al generar el QR.',
         esTiempoAgotado: true,
       );
-    } on SocketException {
+    } on http.ClientException {
       throw const ExcepcionQrAnimal(
-        'Sin conexión para cargar el código QR. Revisa tu red e inténtalo nuevamente.',
+        'Error de conexion con QuickChart.',
         esErrorConexion: true,
-      );
-    } on HttpException {
-      throw const ExcepcionQrAnimal(
-        'Error de comunicación al solicitar el código QR del animal.',
-        esErrorConexion: true,
-      );
-    } catch (_) {
-      throw const ExcepcionQrAnimal(
-        'No fue posible cargar el código QR identificativo en este momento.',
       );
     } finally {
-      cliente.close(force: true);
+      cliente.close();
     }
   }
 }
@@ -303,7 +294,8 @@ class ServicioQrAnimales {
     if (limpio.isEmpty) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.vacio,
-        mensajeError: 'El código escaneado está vacío. Intenta enfocar nuevamente el QR.',
+        mensajeError:
+            'El código escaneado está vacío. Intenta enfocar nuevamente el QR.',
       );
     }
 
@@ -321,8 +313,7 @@ class ServicioQrAnimales {
     if (minusculas.startsWith('patitasespoch://')) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.enlaceRecuperacionNoValido,
-        mensajeError:
-            'Este código corresponde a un enlace de autenticación y no a la ficha de un animal.',
+        mensajeError: 'Este código corresponde a un enlace de autenticación y no a la ficha de un animal.',
       );
     }
 
@@ -345,8 +336,7 @@ class ServicioQrAnimales {
         uri.pathSegments.length != 1) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.uuidInvalido,
-        mensajeError:
-            'El formato del código QR de Patitas ESPOCH es inválido o fue alterado.',
+        mensajeError: 'El formato del código QR de Patitas ESPOCH es inválido o fue alterado.',
       );
     }
 
@@ -354,8 +344,7 @@ class ServicioQrAnimales {
     if (!esUuidAnimalValido(candidatoUuid)) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.uuidInvalido,
-        mensajeError:
-            'El identificador del animal dentro del código QR no tiene un formato UUID válido.',
+        mensajeError: 'El identificador del animal dentro del código QR no tiene un formato UUID válido.',
       );
     }
 
@@ -374,8 +363,7 @@ class ServicioQrAnimales {
     if (limpio.isEmpty) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.vacio,
-        mensajeError:
-            'Ingresa un código QR de Patitas ESPOCH, un identificador PAT-<UUID> o el UUID del animal.',
+        mensajeError: 'Ingresa un código QR de Patitas ESPOCH, un identificador PAT-<UUID> o el UUID del animal.',
       );
     }
 
@@ -383,8 +371,7 @@ class ServicioQrAnimales {
     if (minusculas.startsWith('http://') || minusculas.startsWith('https://')) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.enlaceExternoNoPermitido,
-        mensajeError:
-            'No se permiten enlaces web externos. Ingresa únicamente el identificador del animal o su contenido QR oficial.',
+        mensajeError: 'No se permiten enlaces web externos. Ingresa únicamente el identificador del animal o su contenido QR oficial.',
       );
     }
 
@@ -399,8 +386,7 @@ class ServicioQrAnimales {
     if (!esUuidAnimalValido(sinPrefijoPat)) {
       return const ResultadoValidacionQr.invalido(
         motivoRechazo: MotivoRechazoQr.uuidInvalido,
-        mensajeError:
-            'El valor ingresado no tiene un formato válido. Usa patitas-espoch://animal/<UUID>, PAT-<UUID> o un UUID válido.',
+        mensajeError: 'El valor ingresado no tiene un formato válido. Usa patitas-espoch://animal/<UUID>, PAT-<UUID> o un UUID válido.',
       );
     }
 
@@ -410,4 +396,3 @@ class ServicioQrAnimales {
     );
   }
 }
-
