@@ -1,3 +1,5 @@
+import '../servicios/servicio_google_sheets.dart';
+
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_autenticacion_patitas.dart';
@@ -41,6 +43,44 @@ class _PantallaGestionIncidenciasEstado
   String? _error;
   String? _idProcesandoCambio;
   int _idConsulta = 0;
+  bool _exportandoSheets = false;
+
+  Future<void> _exportarGoogleSheets() async {
+    if (!_puedeGestionarEstados ||
+        !widget.perfil.rol.esAdministrador ||
+        _exportandoSheets) {
+      return;
+    }
+
+    setState(() => _exportandoSheets = true);
+
+    try {
+      final cantidad = await ServicioGoogleSheets.exportarIncidencias();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$cantidad incidencias exportadas a Google Sheets.'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo confirmar la exportación. Inténtalo nuevamente.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportandoSheets = false);
+      }
+    }
+  }
 
   bool get _cuentaActiva => widget.perfil.activo;
 
@@ -321,6 +361,30 @@ class _PantallaGestionIncidenciasEstado
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
           children: [
             _construirEncabezadoInformativo(),
+            if (_puedeGestionarEstados &&
+                widget.perfil.rol.esAdministrador) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const Key('exportar_google_sheets'),
+                onPressed: _exportandoSheets ? null : _exportarGoogleSheets,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.green.shade700,
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                icon: _exportandoSheets
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.table_chart_outlined),
+                label: Text(
+                  _exportandoSheets
+                      ? 'Exportando incidencias...'
+                      : 'Exportar a Google Sheets',
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (_incidencias.isNotEmpty) ...[
               _construirResumenContadores(),
