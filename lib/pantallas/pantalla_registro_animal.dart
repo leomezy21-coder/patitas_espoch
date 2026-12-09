@@ -264,7 +264,13 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
               children: [
                 Icon(icono, size: 18, color: TemaPatitas.colorNaranjaPrimario),
                 const SizedBox(width: 8),
-                Text(etiqueta),
+                Flexible(
+                  child: Text(
+                    etiqueta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             )
           : null,
