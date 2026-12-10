@@ -68,6 +68,18 @@ abstract class ProveedorAnimales {
     String? fecha,
     String? proximaDosis,
   });
+  Future<void> registrarReevaluacionComportamiento({
+    required String idReevaluacion,
+    required String idAnimal,
+    required String estado,
+    required String descripcion,
+    required String recomendaciones,
+  });
+  Future<void> iniciarReevaluacionComportamiento(String idReevaluacion);
+  Future<void> resolverReevaluacionSinNuevaEvaluacion(
+    String idReevaluacion,
+    String observaciones,
+  );
 }
 
 abstract final class ServicioAnimales {
@@ -328,6 +340,41 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
       'p_fecha': fecha,
       if (proximaDosis != null || idVacunacion != null)
         'p_proxima_dosis': proximaDosis,
+    });
+  }
+
+  @override
+  Future<void> registrarReevaluacionComportamiento({
+    required String idReevaluacion,
+    required String idAnimal,
+    required String estado,
+    required String descripcion,
+    required String recomendaciones,
+  }) async {
+    await _rpc('registrar_reevaluacion_comportamiento', {
+      'p_id_reevaluacion': idReevaluacion,
+      'p_id_animal': idAnimal,
+      'p_estado': estado,
+      'p_descripcion': descripcion,
+      'p_recomendaciones': recomendaciones,
+    });
+  }
+
+  @override
+  Future<void> iniciarReevaluacionComportamiento(String idReevaluacion) async {
+    await _rpc('iniciar_reevaluacion_comportamiento', {
+      'p_id_reevaluacion': idReevaluacion,
+    });
+  }
+
+  @override
+  Future<void> resolverReevaluacionSinNuevaEvaluacion(
+    String idReevaluacion,
+    String observaciones,
+  ) async {
+    await _rpc('resolver_reevaluacion_sin_nueva_evaluacion', {
+      'p_id_reevaluacion': idReevaluacion,
+      'p_observaciones': observaciones,
     });
   }
 }

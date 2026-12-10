@@ -178,6 +178,19 @@ abstract final class ServicioPerfilUsuario {
           .range(inicio, inicio + tamanioPagina - 1);
 
       for (final fila in datos) {
+        final id = fila['id_avistamiento']?.toString().trim() ?? '';
+        final fecha = DateTime.tryParse(
+          fila['fecha_avistamiento']?.toString() ?? '',
+        );
+        final dentroCampus = fila['dentro_campus'];
+        if (id.isEmpty ||
+            fecha == null ||
+            (dentroCampus != null && dentroCampus is! bool)) {
+          throw const FormatException(
+            'Avistamiento con identificador, fecha o geocerca inválidos.',
+          );
+        }
+
         final animal = fila['animal'];
 
         final nombre = animal is Map
@@ -186,14 +199,14 @@ abstract final class ServicioPerfilUsuario {
 
         avistamientos.add(
           ResumenAvistamientoPersonal(
-            id: fila['id_avistamiento'].toString(),
+            id: id,
             idAnimal: fila['id_animal']?.toString(),
             nombreAnimal: nombre == null || nombre.isEmpty
                 ? 'Animal comunitario'
                 : nombre,
             observaciones: fila['observaciones']?.toString() ?? '',
-            fecha: DateTime.parse(fila['fecha_avistamiento'].toString()),
-            dentroCampus: fila['dentro_campus'] as bool?,
+            fecha: fecha,
+            dentroCampus: dentroCampus as bool?,
           ),
         );
       }

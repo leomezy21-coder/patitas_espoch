@@ -291,4 +291,42 @@ class ProveedorAnimalesMemoria implements ProveedorAnimales {
       );
     }).toList();
   }
+
+  @override
+  Future<void> registrarReevaluacionComportamiento({
+    required String idReevaluacion,
+    required String idAnimal,
+    required String estado,
+    required String descripcion,
+    required String recomendaciones,
+  }) async {
+    if (fallar) throw const ErrorAnimales('Error de conexión de prueba');
+    if (estado != 'favorable' && estado != 'desfavorable') {
+      throw const ErrorAnimales(
+        'Selecciona favorable o requiere atención para resolver.',
+      );
+    }
+    if (descripcion.trim().isEmpty) {
+      throw const ErrorAnimales('Describe el comportamiento evaluado.');
+    }
+    await validarComportamiento(idAnimal, estado, descripcion, recomendaciones);
+  }
+
+  @override
+  Future<void> iniciarReevaluacionComportamiento(String idReevaluacion) async {
+    if (fallar) throw const ErrorAnimales('Error de conexión de prueba');
+  }
+
+  @override
+  Future<void> resolverReevaluacionSinNuevaEvaluacion(
+    String idReevaluacion,
+    String observaciones,
+  ) async {
+    if (fallar) throw const ErrorAnimales('Error de conexión de prueba');
+    if (observaciones.trim().isEmpty) {
+      throw const ErrorAnimales(
+        'Explica por qué no se necesita otra evaluación.',
+      );
+    }
+  }
 }

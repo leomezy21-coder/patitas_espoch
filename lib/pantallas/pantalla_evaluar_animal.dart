@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../modelos/animal_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -70,7 +69,7 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
     super.initState();
     final a = widget.animal;
     _estado = _esRevision
-        ? 'aprobada'
+        ? (a.revisionAdministrativa == 'rechazada' ? 'rechazada' : 'aprobada')
         : _esVacunacion
         ? a.estadoVacunacion
         : a.estadoComportamiento;
@@ -141,6 +140,7 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
       _vacuna.clear();
       _fecha.clear();
       _proximaDosis.clear();
+      _descripcion.text = widget.animal.observacionVacunacion;
       _error = null;
     });
   }
@@ -210,17 +210,12 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
           break;
         case TipoEvaluacionAnimal.comportamiento:
           if (_esReevaluacion) {
-            // Una sola RPC guarda el resultado y su historial y resuelve
-            // la solicitud en la misma transacción del servidor.
-            await Supabase.instance.client.rpc(
-              'registrar_reevaluacion_comportamiento',
-              params: {
-                'p_id_reevaluacion': widget.idReevaluacion,
-                'p_id_animal': widget.animal.id,
-                'p_estado': _estado,
-                'p_descripcion': _descripcion.text,
-                'p_recomendaciones': _recomendaciones.text,
-              },
+            await servicio.registrarReevaluacionComportamiento(
+              idReevaluacion: widget.idReevaluacion!,
+              idAnimal: widget.animal.id,
+              estado: _estado,
+              descripcion: _descripcion.text,
+              recomendaciones: _recomendaciones.text,
             );
           } else {
             await servicio.validarComportamiento(
@@ -545,12 +540,17 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
               alignLabelWithHint: true,
             ),
             validator: (v) {
+              final texto = v?.trim() ?? '';
               final obligatorio =
                   (_esRevision && _estado == 'rechazada') ||
                   (!_esRevision && _estado != 'pendiente');
-              return obligatorio && (v?.trim().isEmpty ?? true)
-                  ? 'Describe el resultado de tu revisión'
-                  : null;
+              if (obligatorio && texto.isEmpty) {
+                return 'Describe el resultado de tu revisión';
+              }
+              if (texto.runes.length > 2000) {
+                return 'No puede superar los 2000 caracteres';
+              }
+              return null;
             },
           ),
           if (!_esRevision) ...[
@@ -564,6 +564,9 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
                 labelText: 'Recomendaciones de interacción',
                 alignLabelWithHint: true,
               ),
+              validator: (v) => (v?.trim().runes.length ?? 0) > 2000
+                  ? 'No puede superar los 2000 caracteres'
+                  : null,
             ),
           ],
         ],
@@ -639,13 +642,19 @@ class _EstadoEvaluarAnimal extends State<PantallaEvaluarAnimal> {
               hintText: 'Ej. Antirrábica',
               prefixIcon: Icon(Icons.vaccines_outlined),
             ),
-            validator: (v) =>
-                (_fecha.text.trim().isNotEmpty ||
-                        _proximaDosis.text.trim().isNotEmpty ||
-                        _idVacunacion != null) &&
-                    (v?.trim().isEmpty ?? true)
-                ? 'Indica el nombre de la vacuna'
-                : null,
+            validator: (v) {
+              final texto = v?.trim() ?? '';
+              if ((_fecha.text.trim().isNotEmpty ||
+                      _proximaDosis.text.trim().isNotEmpty ||
+                      _idVacunacion != null) &&
+                  texto.isEmpty) {
+                return 'Indica el nombre de la vacuna';
+              }
+              if (texto.runes.length > 120) {
+                return 'No puede superar los 120 caracteres';
+              }
+              return null;
+            },
           ),
           if (!_esModalidadProgramada) ...[
             const SizedBox(height: 10),

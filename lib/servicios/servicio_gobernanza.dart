@@ -34,6 +34,14 @@ class ServicioGobernanza {
     return Map<String, dynamic>.from(datos);
   }
 
+  static final RegExp _patronUuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  static bool esUuidValido(String valor) =>
+      _patronUuid.hasMatch(valor.trim());
+
   // PostgreSQL no admite el carácter NUL dentro de un texto.
   static String normalizarMotivo(String motivo) =>
       motivo.replaceAll('\u0000', '').trim();
@@ -44,13 +52,14 @@ class ServicioGobernanza {
     required String motivo,
   }) async {
     final limpio = normalizarMotivo(motivo);
-    if (!['nombramiento', 'destitucion'].contains(tipo) ||
+    if (!esUuidValido(afectado) ||
+        !['nombramiento', 'destitucion'].contains(tipo) ||
         limpio.isEmpty ||
-        limpio.length > 2000) {
+        limpio.runes.length > 2000) {
       throw const FormatException('Solicitud inválida');
     }
     final datos = await _rpc('crear_solicitud_gobernanza', {
-      'p_afectado': afectado,
+      'p_afectado': afectado.trim(),
       'p_tipo': tipo,
       'p_motivo': limpio,
     });
@@ -58,15 +67,22 @@ class ServicioGobernanza {
   }
 
   Future<bool> oponerse(String id) async {
-    final datos = await _rpc('oponerse_solicitud_gobernanza', {'p_id': id});
+    if (!esUuidValido(id)) {
+      throw const FormatException('Solicitud inválida');
+    }
+    final datos = await _rpc('oponerse_solicitud_gobernanza', {
+      'p_id': id.trim(),
+    });
     if (datos is! bool) throw const FormatException();
     return datos;
   }
 
   Future<String> votar(String id, String voto) async {
-    if (!['a_favor', 'en_contra'].contains(voto)) throw const FormatException();
+    if (!esUuidValido(id) || !['a_favor', 'en_contra'].contains(voto)) {
+      throw const FormatException('Solicitud inválida');
+    }
     final datos = await _rpc('votar_solicitud_gobernanza', {
-      'p_id': id,
+      'p_id': id.trim(),
       'p_voto': voto,
     });
     if (datos is! String ||
@@ -94,9 +110,11 @@ class ServicioGobernanza {
     required String contrasena,
   }) async {
     final limpio = normalizarMotivo(motivo);
-    if (!['renuncia', 'nombramiento'].contains(tipo) ||
+    if (!esUuidValido(idOperacion) ||
+        !esUuidValido(afectado) ||
+        !['renuncia', 'nombramiento'].contains(tipo) ||
         limpio.isEmpty ||
-        limpio.length > 2000 ||
+        limpio.runes.length > 2000 ||
         contrasena.isEmpty ||
         contrasena.length > 1024) {
       throw const FormatException('Datos de operación inválidos.');
@@ -152,6 +170,9 @@ class ServicioGobernanza {
   }
 
   static String mensajeError(Object error) {
+    if (error is FormatException) {
+      return 'Los datos ingresados no son válidos. Revisa el motivo y los identificadores.';
+    }
     if (error is FunctionException) {
       switch (error.status) {
         case 401:

@@ -102,7 +102,9 @@ class AnimalModelo {
       caracteristicasFisicas: texto('caracteristicas_fisicas'),
       zonaHabitual: texto('zona_habitual'),
       idZonaHabitual: datos['id_zona_habitual'] as String?,
-      urlFotografia: texto('url_fotografia'),
+      urlFotografia: texto('url_fotografia').trim().isEmpty
+          ? null
+          : texto('url_fotografia').trim(),
       comportamiento: texto('comportamiento'),
       recomendaciones: texto('recomendaciones'),
       vacunasAplicadas: historial

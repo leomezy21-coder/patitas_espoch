@@ -778,6 +778,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
     final perfilActual = widget.perfil!;
     final accionesRol = <Widget>[
       if (perfilActual.rol == RolUsuario.administrador &&
+          animal.activo &&
           !animal.esDemostracion)
         _construirBotonAccionSecundaria(
           etiqueta: 'Asignar zona habitual',
@@ -787,7 +788,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           colorIcono: const Color(0xFF0369A1),
           alPresionar: _asignarZonaHabitual,
         ),
-      if (perfilActual.rol.puedeRevisarRegistros)
+      if (perfilActual.rol.puedeRevisarRegistros && animal.activo)
         _construirBotonAccionSecundaria(
           etiqueta: 'Revisar registro básico',
           subtitulo: 'Aprobar o rechazar datos iniciales y fotografía',
@@ -841,7 +842,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal> {
           alPresionar: _eliminando || _desarchivando || _archivando || _cargando
               ? null : _eliminarFicha,
         ),
-      if (perfilActual.rol.puedeValidarSalud) ...[
+      if (perfilActual.rol.puedeValidarSalud && animal.activo) ...[
         _construirBotonAccionSecundaria(
           etiqueta: 'Evaluar vacunación',
           subtitulo:

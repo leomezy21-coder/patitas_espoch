@@ -110,6 +110,30 @@ class ServicioAutenticacion {
     return Supabase.instance.client.auth.onAuthStateChange;
   }
 
+  static final RegExp _patronCorreoInstitucional = RegExp(
+    r'^[^@\s]+@espoch\.edu\.ec$',
+  );
+
+  /// Valida que el correo pertenezca al dominio institucional @espoch.edu.ec.
+  static bool esCorreoInstitucionalValido(String correo) =>
+      _patronCorreoInstitucional.hasMatch(correo.trim().toLowerCase());
+
+  /// Valida el nombre completo para el registro institucional (5 a 150 caracteres).
+  static String? validarNombreCompletoRegistro(String? nombreCompleto) {
+    final limpio = (nombreCompleto ?? '').trim();
+    if (limpio.isEmpty) {
+      return 'Ingresa tus nombres y apellidos completos.';
+    }
+    final longitud = limpio.runes.length;
+    if (longitud < 5) {
+      return 'Ingresa al menos 5 caracteres en el nombre completo.';
+    }
+    if (longitud > 150) {
+      return 'El nombre completo no puede superar los 150 caracteres.';
+    }
+    return null;
+  }
+
   /// Registra un usuario con correo institucional @espoch.edu.ec.
   /// Nota de seguridad: La validacion en Flutter no sustituye la restriccion del servidor,
   /// y user_metadata nunca concede permisos ni roles verificados.
@@ -118,6 +142,21 @@ class ServicioAutenticacion {
     required String correo,
     required String contrasena,
   }) {
+    final errorNombre = validarNombreCompletoRegistro(nombreCompleto);
+    if (errorNombre != null) {
+      return Future.value(
+        ResultadoAutenticacion(exito: false, mensaje: errorNombre),
+      );
+    }
+    if (!esCorreoInstitucionalValido(correo)) {
+      return Future.value(
+        const ResultadoAutenticacion(
+          exito: false,
+          mensaje:
+              'El registro está restringido al dominio institucional @espoch.edu.ec.',
+        ),
+      );
+    }
     final errorContrasena = PoliticaContrasena.validar(contrasena);
     if (errorContrasena != null) {
       return Future.value(
@@ -125,7 +164,7 @@ class ServicioAutenticacion {
       );
     }
     return _proveedor.registrarUsuario(
-      nombreCompleto: nombreCompleto,
+      nombreCompleto: nombreCompleto.trim(),
       correo: correo,
       contrasena: contrasena,
     );
@@ -143,6 +182,14 @@ class ServicioAutenticacion {
   static Future<ResultadoAutenticacion> solicitarRecuperacionContrasena({
     required String correo,
   }) {
+    if (!esCorreoInstitucionalValido(correo)) {
+      return Future.value(
+        const ResultadoAutenticacion(
+          exito: false,
+          mensaje: 'Debe ser un correo institucional válido (@espoch.edu.ec).',
+        ),
+      );
+    }
     return _proveedor.solicitarRecuperacionContrasena(correo: correo);
   }
 
@@ -441,11 +488,18 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
   }) async {
     final correoLimpio = correo.trim().toLowerCase();
 
-    if (!RegExp(r'^[^@\s]+@espoch\.edu\.ec$').hasMatch(correoLimpio)) {
+    if (!ServicioAutenticacion.esCorreoInstitucionalValido(correoLimpio)) {
       return const ResultadoAutenticacion(
         exito: false,
         mensaje: 'El registro está restringido al dominio institucional @espoch.edu.ec.',
       );
+    }
+
+    final errorNombre = ServicioAutenticacion.validarNombreCompletoRegistro(
+      nombreCompleto,
+    );
+    if (errorNombre != null) {
+      return ResultadoAutenticacion(exito: false, mensaje: errorNombre);
     }
 
     if (!ConfiguracionSupabase.estaInicializado) {
@@ -463,11 +517,7 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
       final respuesta = await Supabase.instance.client.auth.signUp(
         email: correoLimpio,
         password: contrasena,
-        data: {
-          'nombre_completo': nombreNormalizado.length > 150
-              ? nombreNormalizado.substring(0, 150)
-              : nombreNormalizado,
-        },
+        data: {'nombre_completo': nombreNormalizado},
       );
 
       final usuario = respuesta.user;
@@ -585,7 +635,7 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
   }) async {
     final correoLimpio = correo.trim().toLowerCase();
 
-    if (!correoLimpio.endsWith('@espoch.edu.ec')) {
+    if (!ServicioAutenticacion.esCorreoInstitucionalValido(correoLimpio)) {
       return const ResultadoAutenticacion(
         exito: false,
         mensaje: 'Debe ser un correo institucional válido (@espoch.edu.ec).',
@@ -698,7 +748,7 @@ class _ProveedorAutenticacionSupabase implements ProveedorAutenticacion {
     }
 
     final correoSesion = (usuario.email ?? '').trim().toLowerCase();
-    if (!correoSesion.endsWith('@espoch.edu.ec')) {
+    if (!ServicioAutenticacion.esCorreoInstitucionalValido(correoSesion)) {
       return const ResultadoConsultaPerfil.fallido(
         'La cuenta autenticada no pertenece al dominio institucional @espoch.edu.ec.',
       );

@@ -20,7 +20,7 @@ void main() {
       },
     );
     await servicio.crear(
-      afectado: 'usuario-prueba',
+      afectado: '11111111-1111-4111-8111-111111111111',
       tipo: 'nombramiento',
       motivo: ' Motivo válido\u0000 ',
     );
@@ -33,7 +33,7 @@ void main() {
     );
     await expectLater(
       servicio.crear(
-        afectado: 'usuario',
+        afectado: '11111111-1111-4111-8111-111111111111',
         tipo: 'nombramiento',
         motivo: '\u0000 ',
       ),
@@ -46,8 +46,8 @@ void main() {
       const servicio = ServicioGobernanza();
       await expectLater(
         servicio.ejecutarIndividual(
-          idOperacion: 'operacion',
-          afectado: 'usuario',
+          idOperacion: '22222222-2222-4222-8222-222222222222',
+          afectado: '11111111-1111-4111-8111-111111111111',
           tipo: 'renuncia',
           motivo: '\u0000 ',
           contrasena: 'prueba',

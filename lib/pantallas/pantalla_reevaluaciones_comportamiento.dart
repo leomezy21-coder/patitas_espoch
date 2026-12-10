@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -234,11 +233,8 @@ class _PantallaReevaluacionesComportamientoState
 
     setState(() => _iniciandoReevaluacionId = item.id);
     try {
-      // El servidor valida el rol, reclama la solicitud solo si está
-      // pendiente y registra el revisor y la fecha.
-      await Supabase.instance.client.rpc(
-        'iniciar_reevaluacion_comportamiento',
-        params: {'p_id_reevaluacion': item.id},
+      await ServicioAnimales.proveedor.iniciarReevaluacionComportamiento(
+        item.id,
       );
       if (!mounted) return;
       await _actualizar();
@@ -246,18 +242,13 @@ class _PantallaReevaluacionesComportamientoState
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Revisión iniciada correctamente.')),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       // Otro revisor pudo tomarla antes: volver a consultar el estado.
       await _actualizar();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No se pudo iniciar la revisión. Verifica tus permisos y '
-            'el estado actual de la solicitud.',
-          ),
-        ),
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
       );
     } finally {
       if (mounted) setState(() => _iniciandoReevaluacionId = null);
@@ -272,53 +263,17 @@ class _PantallaReevaluacionesComportamientoState
       return;
     }
 
-    final formulario = GlobalKey<FormState>();
-    String observacion = '';
     final justificacion = await showDialog<String>(
       context: context,
-      builder: (dialogo) => AlertDialog(
-        title: const Text('Resolver sin nueva evaluación'),
-        content: Form(
-          key: formulario,
-          child: TextFormField(
-            onChanged: (valor) => observacion = valor,
-            maxLines: 3,
-            maxLength: 2000,
-            decoration: const InputDecoration(
-              labelText: 'Justificación del personal autorizado',
-              alignLabelWithHint: true,
-            ),
-            validator: (valor) => (valor?.trim().isEmpty ?? true)
-                ? 'Explica por qué no se necesita otra evaluación'
-                : null,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogo),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formulario.currentState?.validate() ?? false) {
-                Navigator.pop(dialogo, observacion.trim());
-              }
-            },
-            child: const Text('Resolver'),
-          ),
-        ],
-      ),
+      builder: (_) => const _DialogoJustificacionReevaluacion(),
     );
     if (!mounted || justificacion == null || justificacion.isEmpty) return;
 
     setState(() => _resolviendoReevaluacionId = item.id);
     try {
-      await Supabase.instance.client.rpc(
-        'resolver_reevaluacion_sin_nueva_evaluacion',
-        params: {
-          'p_id_reevaluacion': item.id,
-          'p_observaciones': justificacion,
-        },
+      await ServicioAnimales.proveedor.resolverReevaluacionSinNuevaEvaluacion(
+        item.id,
+        justificacion,
       );
       if (!mounted) return;
       await _actualizar();
@@ -328,16 +283,12 @@ class _PantallaReevaluacionesComportamientoState
           content: Text('Reevaluación resuelta con justificación.'),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       await _actualizar();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No se pudo resolver. Comprueba el revisor y el estado.',
-          ),
-        ),
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
       );
     } finally {
       if (mounted) setState(() => _resolviendoReevaluacionId = null);
@@ -938,4 +889,67 @@ class _PantallaReevaluacionesComportamientoState
       ],
     ),
   );
+}
+
+class _DialogoJustificacionReevaluacion extends StatefulWidget {
+  const _DialogoJustificacionReevaluacion();
+
+  @override
+  State<_DialogoJustificacionReevaluacion> createState() =>
+      _DialogoJustificacionReevaluacionEstado();
+}
+
+class _DialogoJustificacionReevaluacionEstado
+    extends State<_DialogoJustificacionReevaluacion> {
+  final _formulario = GlobalKey<FormState>();
+  final _controlador = TextEditingController();
+
+  @override
+  void dispose() {
+    _controlador.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Resolver sin nueva evaluación'),
+      content: Form(
+        key: _formulario,
+        child: TextFormField(
+          controller: _controlador,
+          maxLines: 3,
+          maxLength: 2000,
+          decoration: const InputDecoration(
+            labelText: 'Justificación del personal autorizado',
+            alignLabelWithHint: true,
+          ),
+          validator: (valor) {
+            final texto = valor?.trim() ?? '';
+            if (texto.isEmpty) {
+              return 'Explica por qué no se necesita otra evaluación';
+            }
+            if (texto.runes.length > 2000) {
+              return 'No puede superar los 2000 caracteres';
+            }
+            return null;
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formulario.currentState?.validate() ?? false) {
+              Navigator.pop(context, _controlador.text.trim());
+            }
+          },
+          child: const Text('Resolver'),
+        ),
+      ],
+    );
+  }
 }

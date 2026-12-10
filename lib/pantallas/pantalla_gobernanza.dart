@@ -794,9 +794,12 @@ class _DialogoMotivoEstado extends State<_DialogoMotivo> {
         child: const Text('Cancelar'),
       ),
       FilledButton(
-        onPressed: _motivo.text.trim().isEmpty
+        onPressed: ServicioGobernanza.normalizarMotivo(_motivo.text).isEmpty
             ? null
-            : () => Navigator.pop(context, _motivo.text.trim()),
+            : () => Navigator.pop(
+                context,
+                ServicioGobernanza.normalizarMotivo(_motivo.text),
+              ),
         child: const Text('Confirmar solicitud'),
       ),
     ],
@@ -878,11 +881,11 @@ class _DialogoIdentidadEstado extends State<_DialogoIdentidad> {
       FilledButton(
         onPressed:
             !_confirmado ||
-                _motivo.text.trim().isEmpty ||
+                ServicioGobernanza.normalizarMotivo(_motivo.text).isEmpty ||
                 _contrasena.text.isEmpty
             ? null
             : () => Navigator.pop(context, (
-                motivo: _motivo.text.trim(),
+                motivo: ServicioGobernanza.normalizarMotivo(_motivo.text),
                 contrasena: _contrasena.text,
               )),
         child: const Text('Verificar y ejecutar'),

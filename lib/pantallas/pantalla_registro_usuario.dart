@@ -41,13 +41,17 @@ class _PantallaRegistroUsuarioEstado extends State<PantallaRegistroUsuario> {
     super.dispose();
   }
 
-  /// Valida que el nombre completo no este vacio y contenga al menos 5 caracteres.
+  /// Valida que el nombre completo no este vacio y contenga entre 5 y 150 caracteres.
   String? _validarNombreCompleto(String? valor) {
     if (valor == null || valor.trim().isEmpty) {
       return 'Ingresa tus nombres y apellidos completos';
     }
-    if (valor.trim().length < 5) {
+    final longitud = valor.trim().runes.length;
+    if (longitud < 5) {
       return 'Ingresa al menos 5 caracteres';
+    }
+    if (longitud > 150) {
+      return 'No puede superar los 150 caracteres';
     }
     return null;
   }

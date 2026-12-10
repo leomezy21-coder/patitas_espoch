@@ -238,14 +238,34 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
       );
       return;
     }
+    if (!_ubicacion!.coordenadasValidas) {
+      setState(() => _error = 'La ubicación del avistamiento no es válida.');
+      return;
+    }
+    final precision = _ubicacion!.precisionMetros;
+    if (precision != null &&
+        (!precision.isFinite || precision < 0 || precision > 100000)) {
+      setState(
+        () => _error =
+            'La precisión GPS debe estar entre 0 y 100 000 metros.',
+      );
+      return;
+    }
     setState(() {
       _ocupado = true;
       _error = null;
     });
     if (_solicitud == null) {
+      final coincidencias = _animales.where((animal) => animal.id == _idAnimal);
+      if (pendiente == null && coincidencias.isEmpty) {
+        setState(() {
+          _ocupado = false;
+          _error = 'El animal seleccionado ya no está disponible.';
+        });
+        return;
+      }
       final nombreAnimal =
-          pendiente?.nombreAnimal ??
-          _animales.firstWhere((animal) => animal.id == _idAnimal).nombre;
+          pendiente?.nombreAnimal ?? coincidencias.first.nombre;
       final confirmado = await showDialog<bool>(
         context: context,
         builder: (contexto) => AlertDialog(
@@ -273,16 +293,12 @@ class _EstadoRegistroAvistamiento extends State<PantallaRegistroAvistamiento> {
         setState(() => _ocupado = false);
         return;
       }
-      final precision = _ubicacion!.precisionMetros;
       _solicitud = SolicitudAvistamiento(
         id: pendiente?.id ?? ServicioAnimales.nuevoIdentificador(),
         idAnimal: _idAnimal!,
         latitud: _ubicacion!.latitud,
         longitud: _ubicacion!.longitud,
-        precisionMetros:
-            precision != null && precision.isFinite && precision >= 0
-            ? precision
-            : null,
+        precisionMetros: precision,
         fecha: _fecha,
         observaciones: _observaciones.text,
         fotografia: _foto!,

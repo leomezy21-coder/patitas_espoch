@@ -91,8 +91,15 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
     if (!mounted) return;
     setState(() {
       _ocupado = false;
-      if (resultado.exito) {
-        _ubicacion = resultado.ubicacion;
+      if (resultado.exito && resultado.ubicacion != null) {
+        final ubicacion = resultado.ubicacion!;
+        if (!ubicacion.coordenadasValidas ||
+            (ubicacion.latitud == 0.0 && ubicacion.longitud == 0.0)) {
+          _ubicacion = null;
+          _error = 'La ubicación obtenida no es válida.';
+        } else {
+          _ubicacion = ubicacion;
+        }
       } else {
         _error = resultado.mensajeError;
       }
@@ -133,15 +140,30 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
       return;
     }
 
+    if (_ubicacion != null &&
+        (!_ubicacion!.coordenadasValidas ||
+            (_ubicacion!.latitud == 0.0 && _ubicacion!.longitud == 0.0))) {
+      setState(() {
+        _error = 'La ubicación adjunta no es válida.';
+      });
+      return;
+    }
+
     setState(() {
       _ocupado = true;
       _error = null;
     });
 
     if (_solicitud == null) {
-      final animalSeleccionado = _animales.firstWhere(
-        (animal) => animal.id == _idAnimal,
-      );
+      final coincidencias = _animales.where((animal) => animal.id == _idAnimal);
+      if (coincidencias.isEmpty) {
+        setState(() {
+          _ocupado = false;
+          _error = 'El animal seleccionado ya no está disponible.';
+        });
+        return;
+      }
+      final animalSeleccionado = coincidencias.first;
       final resumenUbicacion = _ubicacion != null
           ? 'Ubicación adjunta: ${_ubicacion!.resumenCoordenadas}'
           : 'Ubicación: Sin ubicación adjunta (opcional)';

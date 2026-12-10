@@ -37,8 +37,10 @@ class AvistamientoModelo {
   });
 
   factory AvistamientoModelo.desdeMapa(Map<String, dynamic> datos) {
-    final latitud = (datos['latitud'] as num?)?.toDouble();
-    final longitud = (datos['longitud'] as num?)?.toDouble();
+    final rawLatitud = datos['latitud'];
+    final rawLongitud = datos['longitud'];
+    final latitud = rawLatitud is num ? rawLatitud.toDouble() : null;
+    final longitud = rawLongitud is num ? rawLongitud.toDouble() : null;
     final fecha = DateTime.tryParse(
       datos['fecha_avistamiento']?.toString() ?? '',
     );
@@ -57,7 +59,15 @@ class AvistamientoModelo {
         'Avistamiento sin fecha o coordenadas válidas.',
       );
     }
-    final precision = (datos['precision_gps_m'] as num?)?.toDouble();
+    final rawPrecision = datos['precision_gps_m'];
+    if (rawPrecision != null && rawPrecision is! num) {
+      throw const FormatException('Precisión GPS no válida.');
+    }
+    final precision = rawPrecision is num ? rawPrecision.toDouble() : null;
+    if (precision != null &&
+        (!precision.isFinite || precision < 0 || precision > 100000)) {
+      throw const FormatException('Precisión GPS fuera de rango.');
+    }
     final valorCampus = datos['dentro_campus'];
     final bool? dentroCampus;
     if (valorCampus == null) {
@@ -71,24 +81,30 @@ class AvistamientoModelo {
         datos['fuera_zona_habitual'] is! bool) {
       throw const FormatException('Comparación de zona no válida.');
     }
+    String? textoOpcional(String clave) {
+      final valor = datos[clave];
+      if (valor == null) return null;
+      if (valor is! String) {
+        throw FormatException('Campo $clave no válido.');
+      }
+      return valor;
+    }
     return AvistamientoModelo(
       id: id,
       idAnimal: idAnimal,
-      idUsuario: datos['id_usuario'] as String?,
+      idUsuario: textoOpcional('id_usuario'),
       nombreAnimal: datos['nombre_animal']?.toString() ?? 'Animal comunitario',
       observaciones: datos['observaciones']?.toString() ?? '',
       latitud: latitud,
       longitud: longitud,
       fecha: fecha,
-      precisionMetros: precision != null && precision.isFinite && precision >= 0
-          ? precision
-          : null,
-      urlFotografia: datos['url_fotografia'] as String?,
+      precisionMetros: precision,
+      urlFotografia: textoOpcional('url_fotografia'),
       dentroCampus: dentroCampus,
       fueraZonaHabitual: datos['fuera_zona_habitual'] as bool?,
-      sedeDetectada: datos['sede_detectada'] as String?,
-      zonaDetectada: datos['zona_detectada'] as String?,
-      zonaHabitualReferencia: datos['zona_habitual_referencia'] as String?,
+      sedeDetectada: textoOpcional('sede_detectada'),
+      zonaDetectada: textoOpcional('zona_detectada'),
+      zonaHabitualReferencia: textoOpcional('zona_habitual_referencia'),
     );
   }
 
