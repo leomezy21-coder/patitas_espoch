@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'soporte/navegacion_ficha_prueba.dart';
+
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/avistamiento_modelo.dart';
 import 'package:patitas_espoch/modelos/incidencia_modelo.dart';
@@ -80,33 +83,42 @@ void main() {
   });
 
   group('P05 Etapa 1 - Usuarios y Gobernanza', () {
-    test('valida dominio @espoch.edu.ec completo en recuperacion y registro', () async {
-      final proveedor = _ProveedorAuthP05();
-      ServicioAutenticacion.configurarProveedorPrueba(proveedor);
+    test(
+      'valida dominio @espoch.edu.ec completo en recuperacion y registro',
+      () async {
+        final proveedor = _ProveedorAuthP05();
+        ServicioAutenticacion.configurarProveedorPrueba(proveedor);
 
-      for (final invalido in ['@espoch.edu.ec', 'a b@espoch.edu.ec', 'otro@gmail.com', '']) {
-        final rec = await ServicioAutenticacion.solicitarRecuperacionContrasena(
-          correo: invalido,
+        for (final invalido in [
+          '@espoch.edu.ec',
+          'a b@espoch.edu.ec',
+          'otro@gmail.com',
+          '',
+        ]) {
+          final rec =
+              await ServicioAutenticacion.solicitarRecuperacionContrasena(
+                correo: invalido,
+              );
+          expect(rec.exito, isFalse);
+
+          final reg = await ServicioAutenticacion.registrarUsuario(
+            nombreCompleto: 'Nombre Válido',
+            correo: invalido,
+            contrasena: 'Password1!',
+          );
+          expect(reg.exito, isFalse);
+        }
+
+        expect(proveedor.recuperaciones, 0);
+        expect(proveedor.registros, 0);
+
+        final ok = await ServicioAutenticacion.solicitarRecuperacionContrasena(
+          correo: 'usuario@espoch.edu.ec',
         );
-        expect(rec.exito, isFalse);
-
-        final reg = await ServicioAutenticacion.registrarUsuario(
-          nombreCompleto: 'Nombre Válido',
-          correo: invalido,
-          contrasena: 'Password1!',
-        );
-        expect(reg.exito, isFalse);
-      }
-
-      expect(proveedor.recuperaciones, 0);
-      expect(proveedor.registros, 0);
-
-      final ok = await ServicioAutenticacion.solicitarRecuperacionContrasena(
-        correo: 'usuario@espoch.edu.ec',
-      );
-      expect(ok.exito, isTrue);
-      expect(proveedor.recuperaciones, 1);
-    });
+        expect(ok.exito, isTrue);
+        expect(proveedor.recuperaciones, 1);
+      },
+    );
 
     test('evita truncamiento silencioso de nombreCompleto y respeta limite 5..150 runas', () async {
       final proveedor = _ProveedorAuthP05();
@@ -138,92 +150,113 @@ void main() {
       expect(proveedor.ultimoNombre, conEmojis150);
     });
 
-    test('gobernanza valida UUIDs, normaliza NUL y mapea FormatException', () async {
-      var llamadas = 0;
-      final servicio = ServicioGobernanza(
-        invocar: (_, _) async {
-          llamadas++;
-          return 'ok';
-        },
-      );
+    test(
+      'gobernanza valida UUIDs, normaliza NUL y mapea FormatException',
+      () async {
+        var llamadas = 0;
+        final servicio = ServicioGobernanza(
+          invocar: (_, _) async {
+            llamadas++;
+            return 'ok';
+          },
+        );
 
-      await expectLater(
-        servicio.crear(
-          afectado: 'no-es-uuid',
-          tipo: 'nombramiento',
-          motivo: 'Motivo válido',
-        ),
-        throwsFormatException,
-      );
-      await expectLater(servicio.oponerse('123'), throwsFormatException);
-      await expectLater(servicio.votar('123', 'a_favor'), throwsFormatException);
-      await expectLater(
-        servicio.ejecutarIndividual(
-          idOperacion: 'invalido',
-          afectado: '11111111-1111-4111-8111-111111111111',
-          tipo: 'renuncia',
-          motivo: 'Motivo válido',
-          contrasena: 'Password1!',
-        ),
-        throwsFormatException,
-      );
+        await expectLater(
+          servicio.crear(
+            afectado: 'no-es-uuid',
+            tipo: 'nombramiento',
+            motivo: 'Motivo válido',
+          ),
+          throwsFormatException,
+        );
+        await expectLater(servicio.oponerse('123'), throwsFormatException);
+        await expectLater(
+          servicio.votar('123', 'a_favor'),
+          throwsFormatException,
+        );
+        await expectLater(
+          servicio.ejecutarIndividual(
+            idOperacion: 'invalido',
+            afectado: '11111111-1111-4111-8111-111111111111',
+            tipo: 'renuncia',
+            motivo: 'Motivo válido',
+            contrasena: 'Password1!',
+          ),
+          throwsFormatException,
+        );
 
-      expect(llamadas, 0);
-      expect(ServicioGobernanza.normalizarMotivo('\u0000   '), isEmpty);
-      expect(
-        ServicioGobernanza.mensajeError(const FormatException('Solicitud inválida')),
-        contains('no son válidos'),
-      );
-    });
+        expect(llamadas, 0);
+        expect(ServicioGobernanza.normalizarMotivo('\u0000   '), isEmpty);
+        expect(
+          ServicioGobernanza.mensajeError(
+            const FormatException('Solicitud inválida'),
+          ),
+          contains('no son válidos'),
+        );
+      },
+    );
   });
 
   group('P05 Etapa 1 - Animales', () {
-    testWidgets('PantallaEvaluarAnimal conserva estado rechazada en revision administrativa', (
-      tester,
-    ) async {
-      ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
-      final rechazado = _animal(revisionAdministrativa: 'rechazada');
+    testWidgets(
+      'PantallaEvaluarAnimal conserva estado rechazada en revision administrativa',
+      (tester) async {
+        ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
+        final rechazado = _animal(revisionAdministrativa: 'rechazada');
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: TemaPatitas.colorNaranjaPrimario)),
-          home: PantallaEvaluarAnimal(
-            animal: rechazado,
-            tipo: TipoEvaluacionAnimal.revision,
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: TemaPatitas.colorNaranjaPrimario,
+              ),
+            ),
+            home: PantallaEvaluarAnimal(
+              animal: rechazado,
+              tipo: TipoEvaluacionAnimal.revision,
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Rechazar registro'), findsOneWidget);
-      expect(find.text('Aprobar registro'), findsNothing);
-    });
+        expect(find.text('Rechazar registro'), findsOneWidget);
+        expect(find.text('Aprobar registro'), findsNothing);
+      },
+    );
 
-    testWidgets('Ficha archivada oculta edicion/evaluacion y conserva desarchivar/eliminar', (
-      tester,
-    ) async {
-      ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
-      ServicioAvistamientos.configurarProveedorPrueba(
-        ProveedorAvistamientosMemoria(),
-      );
+    testWidgets(
+      'Ficha archivada oculta edicion/evaluacion y conserva desarchivar/eliminar',
+      (tester) async {
+        ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
+        ServicioAvistamientos.configurarProveedorPrueba(
+          ProveedorAvistamientosMemoria(),
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: PantallaFichaAnimal(
-            animal: _animal(activo: false),
-            perfil: _perfil(RolUsuario.administrador),
-            recargarAlIniciar: false,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PantallaFichaAnimal(
+              animal: _animal(activo: false),
+              perfil: _perfil(RolUsuario.administrador),
+              recargarAlIniciar: false,
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Asignar zona habitual'), findsNothing);
-      expect(find.text('Revisar registro básico'), findsNothing);
-      expect(find.text('Evaluar vacunación'), findsNothing);
-      expect(find.text('Evaluar comportamiento'), findsNothing);
-      expect(find.byKey(const ValueKey('boton_desarchivar_ficha')), findsOneWidget);
-      expect(find.byKey(const ValueKey('boton_eliminar_ficha')), findsOneWidget);
-    });
+        await abrirGestionFicha(tester);
+        expect(find.text('Asignar zona habitual'), findsNothing);
+        expect(find.text('Revisar registro básico'), findsNothing);
+        expect(find.text('Evaluar vacunación'), findsNothing);
+        expect(find.text('Evaluar comportamiento'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('boton_desarchivar_ficha')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('boton_eliminar_ficha')),
+          findsOneWidget,
+        );
+      },
+    );
 
     test('AnimalModelo.desdeSupabase preserva null cuando url_fotografia es null o vacia', () {
       final base = {
@@ -234,16 +267,26 @@ void main() {
         'activo': true,
       };
 
-      final conNull = AnimalModelo.desdeSupabase({...base, 'url_fotografia': null});
-      final conVacio = AnimalModelo.desdeSupabase({...base, 'url_fotografia': '   '});
+      final conNull = AnimalModelo.desdeSupabase({
+        ...base,
+        'url_fotografia': null,
+      });
+      final conVacio = AnimalModelo.desdeSupabase({
+        ...base,
+        'url_fotografia': '   ',
+      });
       final conUrl = AnimalModelo.desdeSupabase({
         ...base,
-        'url_fotografia': 'https://res.cloudinary.com/demo/image/upload/v1/foto.jpg',
+        'url_fotografia':
+            'https://res.cloudinary.com/demo/image/upload/v1/foto.jpg',
       });
 
       expect(conNull.urlFotografia, isNull);
       expect(conVacio.urlFotografia, isNull);
-      expect(conUrl.urlFotografia, 'https://res.cloudinary.com/demo/image/upload/v1/foto.jpg');
+      expect(
+        conUrl.urlFotografia,
+        'https://res.cloudinary.com/demo/image/upload/v1/foto.jpg',
+      );
     });
   });
 
@@ -271,7 +314,8 @@ void main() {
       );
 
       expect(
-        () => AvistamientoModelo.desdeMapa({...base, 'precision_gps_m': 100001}),
+        () =>
+            AvistamientoModelo.desdeMapa({...base, 'precision_gps_m': 100001}),
         throwsFormatException,
       );
       expect(

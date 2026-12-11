@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'soporte/navegacion_ficha_prueba.dart';
+
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
@@ -73,6 +76,7 @@ void main() {
           );
 
           await tester.pumpAndSettle();
+          await abrirPestanaFicha(tester, 'ubicacion');
 
           expect(
             find.byKey(const ValueKey('reportar_desde_ficha')),
@@ -135,10 +139,25 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('boton_archivar_ficha')),
-          findsNothing,
-        );
+        final gestion = find.byKey(const ValueKey('gestionar_ficha_animal'));
+        final esperaGestion =
+            caso.perfil.activo &&
+            !caso.animal.esDemostracion &&
+            caso.perfil.rol != RolUsuario.usuarioGeneral;
+        if (esperaGestion) {
+          await abrirGestionFicha(tester);
+          expect(
+            find.byKey(const ValueKey('boton_archivar_ficha')),
+            findsNothing,
+          );
+          await cerrarGestionFicha(tester);
+        } else {
+          expect(gestion, findsNothing);
+          expect(
+            find.byKey(const ValueKey('boton_archivar_ficha')),
+            findsNothing,
+          );
+        }
       }
 
       await tester.pumpWidget(
@@ -152,6 +171,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await abrirGestionFicha(tester);
       expect(
         find.byKey(const ValueKey('boton_archivar_ficha')),
         findsOneWidget,
@@ -177,6 +197,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await abrirGestionFicha(tester);
     final boton = find.byKey(const ValueKey('boton_archivar_ficha'));
     await tester.ensureVisible(boton);
     await tester.tap(boton);
@@ -193,6 +214,7 @@ void main() {
     expect(proveedor.archivos, 0);
     expect(ServicioAnimales.cambios.value, cambiosIniciales);
     expect(find.text('Ficha inactiva'), findsNothing);
+    await abrirGestionFicha(tester);
     expect(boton, findsOneWidget);
   });
 
@@ -215,15 +237,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await abrirGestionFicha(tester);
       final boton = find.byKey(const ValueKey('boton_archivar_ficha'));
       await tester.ensureVisible(boton);
       await tester.tap(boton);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('confirmar_archivar_ficha')));
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       expect(proveedorLento.archivos, 1);
+      await abrirGestionFicha(tester);
       expect(
         tester
             .widget<InkWell>(
@@ -233,13 +257,20 @@ void main() {
         isNull,
       );
 
+      await cerrarGestionFicha(tester);
+      expect(proveedorLento.archivos, 1);
       proveedorLento.completer.complete(_animalReal(activo: false));
       await tester.pumpAndSettle();
 
       expect(ServicioAnimales.cambios.value, cambiosIniciales + 1);
       expect(find.text('Ficha inactiva'), findsOneWidget);
-      expect(boton, findsNothing);
       expect(find.textContaining('Ficha archivada.'), findsOneWidget);
+      await abrirGestionFicha(tester);
+      expect(boton, findsNothing);
+      expect(
+        find.byKey(const ValueKey('boton_desarchivar_ficha')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -263,6 +294,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await abrirGestionFicha(tester);
       final boton = find.byKey(const ValueKey('boton_archivar_ficha'));
       await tester.ensureVisible(boton);
       await tester.tap(boton);
@@ -275,6 +307,7 @@ void main() {
       expect(ServicioAnimales.cambios.value, cambiosIniciales);
       expect(find.text('Error de conexión de prueba'), findsOneWidget);
       expect(find.text('Ficha inactiva'), findsNothing);
+      await abrirGestionFicha(tester);
       expect(boton, findsOneWidget);
     },
   );

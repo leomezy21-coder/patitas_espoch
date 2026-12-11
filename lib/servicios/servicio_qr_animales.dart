@@ -173,13 +173,25 @@ class ServicioQrAnimales {
     _solicitudesEnCurso.clear();
   }
 
-  /// Verifica si los bytes corresponden a un archivo PNG valido.
+  /// Comprueba la estructura mínima de PNG; la decodificación valida la imagen.
   static bool esImagenPngValida(Uint8List bytes) {
-    if (bytes.length < _firmaPng.length) return false;
+    if (bytes.length < 45) return false;
     for (var i = 0; i < _firmaPng.length; i++) {
       if (bytes[i] != _firmaPng[i]) return false;
     }
-    return true;
+    final datos = ByteData.sublistView(bytes);
+    // IHDR debe tener 13 bytes y dimensiones positivas.
+    if (datos.getUint32(8) != 13 ||
+        datos.getUint32(12) != 0x49484452 ||
+        datos.getUint32(16) == 0 ||
+        datos.getUint32(20) == 0) {
+      return false;
+    }
+    // Un PNG truncado sin el bloque IEND no se debe almacenar en caché.
+    final fin = bytes.length - 12;
+    return datos.getUint32(fin) == 0 &&
+        datos.getUint32(fin + 4) == 0x49454e44 &&
+        datos.getUint32(fin + 8) == 0xae426082;
   }
 
   /// Comprueba si [valor] tiene formato UUID de 36 caracteres valido y no nulo.
@@ -247,11 +259,13 @@ class ServicioQrAnimales {
       if (enCache != null) {
         return Future<Uint8List>.value(enCache);
       }
-      final enCurso = _solicitudesEnCurso[uuid];
-      if (enCurso != null) {
-        return enCurso;
-      }
-    } else {
+    }
+    // Incluso una recarga manual comparte una solicitud que ya está en curso.
+    final enCurso = _solicitudesEnCurso[uuid];
+    if (enCurso != null) {
+      return enCurso;
+    }
+    if (forzarRecarga) {
       _cacheImagenes.remove(uuid);
     }
 
@@ -265,12 +279,18 @@ class ServicioQrAnimales {
               'La imagen QR recibida no tiene un formato PNG válido.',
             );
           }
-          _cacheImagenes[uuid] = bytes;
-          _solicitudesEnCurso.remove(uuid);
+          // Una respuesta iniciada antes de limpiar la caché no puede
+          // sobrescribir una solicitud posterior para el mismo UUID.
+          if (identical(_solicitudesEnCurso[uuid], solicitud)) {
+            _cacheImagenes[uuid] = bytes;
+            _solicitudesEnCurso.remove(uuid);
+          }
           return bytes;
         })
         .catchError((Object error) {
-          _solicitudesEnCurso.remove(uuid);
+          if (identical(_solicitudesEnCurso[uuid], solicitud)) {
+            _solicitudesEnCurso.remove(uuid);
+          }
           if (error is ExcepcionQrAnimal) {
             throw error;
           }

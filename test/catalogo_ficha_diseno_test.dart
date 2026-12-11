@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'soporte/navegacion_ficha_prueba.dart';
+
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
 import 'package:patitas_espoch/pantallas/vista_catalogo_animales.dart';
@@ -139,8 +141,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
       expect(find.text('Luna'), findsOneWidget);
-      expect(find.text('FEL-PEC-004'), findsOneWidget);
       expect(find.textContaining('Datos de demostración'), findsOneWidget);
+      await abrirPestanaFicha(tester, 'qr');
+      expect(find.text('FEL-PEC-004'), findsOneWidget);
       await tester.tap(find.byTooltip('Volver al catálogo'));
       await tester.pumpAndSettle();
       expect(find.byType(PantallaFichaAnimal), findsNothing);
@@ -199,6 +202,7 @@ void main() {
   ) async {
     final animal = AnimalModelo.obtenerAnimalesDeMuestra().first;
     await montarVista(tester, PantallaFichaAnimal(animal: animal));
+    await abrirPestanaFicha(tester, 'ubicacion');
     final boton = find.byKey(const ValueKey('reportar_desde_ficha'));
     await tester.ensureVisible(boton);
     await tester.pumpAndSettle();
@@ -238,8 +242,7 @@ void main() {
         escalaTexto: 2,
       );
       final volver = find.byKey(const ValueKey('volver_catalogo_desde_ficha'));
-      await tester.ensureVisible(volver);
-      await tester.pumpAndSettle();
+      await mostrarControlFicha(tester, volver);
       expect(volver.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

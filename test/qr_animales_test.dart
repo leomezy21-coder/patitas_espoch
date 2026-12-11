@@ -1,23 +1,77 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'soporte/navegacion_ficha_prueba.dart';
+
+import 'package:patitas_espoch/componentes/placa_qr_patitas.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_escanear_qr.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
 import 'package:patitas_espoch/pantallas/vista_inicio_comunidad.dart';
 import 'package:patitas_espoch/servicios/servicio_animales.dart';
+import 'package:patitas_espoch/servicios/servicio_avistamientos.dart';
 import 'package:patitas_espoch/servicios/servicio_qr_animales.dart';
 
 import 'soporte/proveedor_animales_memoria.dart';
+import 'soporte/proveedor_avistamientos_memoria.dart';
 
 final Uint8List _pngPruebaValido = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 );
 
+// Las pruebas del proveedor/caché usan un generador determinista; la placa
+// real tiene una prueba separada de rasterización fuera del reloj simulado.
+Future<Uint8List> _generarPlacaSimulada({
+  required Uint8List qr,
+  required String nombre,
+  required String? urlFotografia,
+}) async => qr;
+
 const String _uuidAnimalPrueba = '11111111-2222-4333-8444-555555555555';
+
+// QR reales generados fuera de la red para el UUID de prueba y otro UUID.
+final _qrRealA = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAUgAAAFIAQAAAAAab1qeAAACG0lEQVR4nO2a3a4bIQyEv6ny/q88'
+  'vfAPpOqRshfbwJZE2rBhJMzI4LFB5sPPr0+BB3mQB3mQ/wXyBaBoWxYQD5BHz02jPw/5AoIvBLKS'
+  'Rzn+rJ5v27kZUhKAZYOEEUijZxE790Iaa3ik7B+Rd4z+CORrfkkWhQw4fu4c/XnI5NP5VEQjcsV3'
+  'z02jPw8ZfOYWKWP1F6t7bhr9eUi955sK0fS3JHSXGS3gnxqLe9o4lU0d/Xl9vQ+dGVEJY534fhlZ'
+  '8SipdOl4Qt+Hvx49/zHyBbTqRJFxyjK59KnnLjNagM9JHDWdimxe1LrfZUZLxHcFa0pfnaWnjn9e'
+  'RUoYIi2SLWzcKXymnQvYuQEy9k+g63Ri1vNk+9t27oZU1evUOqnqoL5/9OcgRz05JbwlI7oO2inn'
+  'LjNaIR6pvDGZHVl7Oem37dwM6ax2Ok86HBGJdttF7FweWfl7+uS01pNeVRl0lxktwCfKgw6c8r3o'
+  'nSpNu8xoBT5jUbs3y9hLy1c5eukqUuO0SJERxRZg++ily/E9NGc0nSXlKjlRCfwuM1qAz37Bc0Mn'
+  'Hl1Gvt0PgTqQ63NjN8m7zGgBPrs634zKQqPjrPdPP1mf1yTc88BoUKoF7NwTGeHclXcau47jlrJz'
+  'XeTb/RCnT5qU9FEVPfrzMp8jymcY6kDUlxZ3mdECeqnvf8beqXEA7zyb+7qduyD/uB/yj0c/yIM8'
+  'yIPcF/kbXirsm2aXY3oAAAAASUVORK5CYII=',
+);
+final _qrRealB = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAUgAAAFIAQAAAAAab1qeAAACDklEQVR4nO2aUW/DMAiE76b+/798'
+  'ezhwnEqTkkhtcEZf1s6fZILAHDgUDn5+joJNNtlkk/+CfAEA/V2gKAoUAYjaVu62cxXyBcD+AgFB'
+  '9q5AUNPK3XauQtqf9iUI0XEJAGJ4VwXsXJMUBBEgqHTr93Z/HklQECCCeHNoJTvLk5J9RxCR407+'
+  'sVLDzvKkz88o4xDFqO4RnhzkKk9UwJ9TXo/wnMr753Z/HukgjIhExGOcnJHxXd/P6yVZyVt6pn/h'
+  'CA0lusoTFYhPcHjRTVHqzuiQdL+d65EUtDnXQlTYNFMVOxcgCZAgHYuybLKut1OL2LkAGfnuJHdk'
+  'juqU3lSfn4fJWWTOrs0FJbPME5UhRYDMPgkZpPmvMnbWJ+U5iAdKsGclkLFYxc5lyIhFT5I9UiYB'
+  'iRDZ9ehsPUqhmZIzzs5RrO63cxVy6Eu+lSOEThJbz18gKTixmRMRAY5XdXye1/MYzZA8TZ7UPPv8'
+  'vEJS0cBHdPrKg+6YCtlZmsz7uOjcd5O7mN31vO7K/HMMk7DdcG595+12rkLu7txSIjnlt76z+/fD'
+  '5N/9O5CHaZ+fZ8/PcXput0bzVcfHdn8sGZoob4xyEBpd56d3fxD52v3SlOWKG6VskFZ5okr+jKGd'
+  '/3o2MnJ+lScq4c+c0ymG8eNFMLb+PEXu6nveb06vhvR8/hz59hLdl3dvsskmm1yX/AVQIfCPSMWn'
+  'QAAAAABJRU5ErkJggg==',
+);
+
+class _ProveedorQrDiferido implements ProveedorImagenQr {
+  final solicitudes = <Completer<Uint8List>>[];
+
+  @override
+  Future<Uint8List> descargarImagenQr(Uri url) {
+    final respuesta = Completer<Uint8List>();
+    solicitudes.add(respuesta);
+    return respuesta.future;
+  }
+}
 
 class _ProveedorImagenQrMemoria implements ProveedorImagenQr {
   int solicitudes = 0;
@@ -99,9 +153,7 @@ class _ControladorCamaraQrFalso implements ControladorCamaraQr {
   }) {
     _alDetectar = alDetectarCodigo;
     _alError = alErrorCamara;
-    return const SizedBox.expand(
-      key: ValueKey('vista_camara_falsa_qr'),
-    );
+    return const SizedBox.expand(key: ValueKey('vista_camara_falsa_qr'));
   }
 }
 
@@ -165,6 +217,9 @@ void main() {
     proveedorAnimales = _ProveedorAnimalesContador();
     ServicioQrAnimales.configurarProveedorPrueba(proveedorQr);
     ServicioAnimales.configurarProveedorPrueba(proveedorAnimales);
+    ServicioAvistamientos.configurarProveedorPrueba(
+      ProveedorAvistamientosMemoria(),
+    );
     PantallaEscanearQr.configurarControladorCamaraPrueba(
       _ControladorCamaraQrFalso.new,
     );
@@ -174,125 +229,111 @@ void main() {
     PantallaEscanearQr.restaurarControladorCamara();
     ServicioQrAnimales.restaurarProveedor();
     ServicioAnimales.restaurarProveedor();
+    ServicioAvistamientos.restaurarProveedor();
   });
 
   group('Generación y validación estricta de códigos QR (RF-07)', () {
-    test(
-      'Genera contenido inequívoco desde el UUID inmutable sin datos sensibles ni sanitarios',
-      () {
-        final animalOriginal = _crearAnimalConUuid(nombre: 'Canela');
-        final animalRenombrado = _crearAnimalConUuid(
-          nombre: 'Canela Rebautizada',
-          vacunas: 'desfavorable',
-        );
+    test('Genera contenido inequívoco desde el UUID inmutable sin datos sensibles ni sanitarios', () {
+      final animalOriginal = _crearAnimalConUuid(nombre: 'Canela');
+      final animalRenombrado = _crearAnimalConUuid(
+        nombre: 'Canela Rebautizada',
+        vacunas: 'desfavorable',
+      );
 
-        final contenidoOriginal =
-            ServicioQrAnimales.construirContenidoQrAnimal(animalOriginal.id);
-        final contenidoRenombrado =
-            ServicioQrAnimales.construirContenidoQrAnimal(animalRenombrado.id);
+      final contenidoOriginal = ServicioQrAnimales.construirContenidoQrAnimal(
+        animalOriginal.id,
+      );
+      final contenidoRenombrado = ServicioQrAnimales.construirContenidoQrAnimal(
+        animalRenombrado.id,
+      );
 
-        expect(
-          contenidoOriginal,
-          'patitas-espoch://animal/$_uuidAnimalPrueba',
-        );
-        expect(contenidoRenombrado, contenidoOriginal);
-        expect(contenidoOriginal.contains('Canela'), isFalse);
-        expect(contenidoOriginal.contains('@'), isFalse);
-        expect(contenidoOriginal.contains('token'), isFalse);
-        expect(contenidoOriginal.contains('Antirrábica'), isFalse);
+      expect(contenidoOriginal, 'patitas-espoch://animal/$_uuidAnimalPrueba');
+      expect(contenidoRenombrado, contenidoOriginal);
+      expect(contenidoOriginal.contains('Canela'), isFalse);
+      expect(contenidoOriginal.contains('@'), isFalse);
+      expect(contenidoOriginal.contains('token'), isFalse);
+      expect(contenidoOriginal.contains('Antirrábica'), isFalse);
 
-        final urlQuickChart = ServicioQrAnimales.construirUrlQuickChartQr(
-          animalOriginal.id,
-        );
-        expect(urlQuickChart.scheme, 'https');
-        expect(urlQuickChart.host, 'quickchart.io');
-        expect(urlQuickChart.path, '/qr');
-        expect(urlQuickChart.queryParameters['text'], contenidoOriginal);
-        expect(urlQuickChart.queryParameters['dark'], '000000');
-        expect(urlQuickChart.queryParameters['light'], 'ffffff');
-        expect(urlQuickChart.queryParameters['format'], 'png');
-        expect(urlQuickChart.queryParameters['margin'], '2');
-      },
-    );
+      final urlQuickChart = ServicioQrAnimales.construirUrlQuickChartQr(
+        animalOriginal.id,
+      );
+      expect(urlQuickChart.scheme, 'https');
+      expect(urlQuickChart.host, 'quickchart.io');
+      expect(urlQuickChart.path, '/qr');
+      expect(urlQuickChart.queryParameters['text'], contenidoOriginal);
+      expect(urlQuickChart.queryParameters['dark'], '000000');
+      expect(urlQuickChart.queryParameters['light'], 'ffffff');
+      expect(urlQuickChart.queryParameters['format'], 'png');
+      expect(urlQuickChart.queryParameters['margin'], '2');
+    });
 
-    test(
-      'Valida estrictamente códigos QR válidos y rechaza enlaces web, recuperación y formatos ajenos',
-      () {
-        final valido = ServicioQrAnimales.validarCodigoQrAnimal(
-          '  PATITAS-ESPOCH://ANIMAL/${_uuidAnimalPrueba.toUpperCase()}  ',
-        );
-        expect(valido.esValido, isTrue);
-        expect(valido.idAnimal, _uuidAnimalPrueba);
-        expect(
-          valido.contenidoCanonico,
-          'patitas-espoch://animal/$_uuidAnimalPrueba',
-        );
+    test('Valida estrictamente códigos QR válidos y rechaza enlaces web, recuperación y formatos ajenos', () {
+      final valido = ServicioQrAnimales.validarCodigoQrAnimal(
+        '  PATITAS-ESPOCH://ANIMAL/${_uuidAnimalPrueba.toUpperCase()}  ',
+      );
+      expect(valido.esValido, isTrue);
+      expect(valido.idAnimal, _uuidAnimalPrueba);
+      expect(
+        valido.contenidoCanonico,
+        'patitas-espoch://animal/$_uuidAnimalPrueba',
+      );
 
-        final vacio = ServicioQrAnimales.validarCodigoQrAnimal('   ');
-        expect(vacio.esValido, isFalse);
-        expect(vacio.motivoRechazo, MotivoRechazoQr.vacio);
+      final vacio = ServicioQrAnimales.validarCodigoQrAnimal('   ');
+      expect(vacio.esValido, isFalse);
+      expect(vacio.motivoRechazo, MotivoRechazoQr.vacio);
 
-        final enlaceWeb = ServicioQrAnimales.validarCodigoQrAnimal(
-          'https://espoch.edu.ec/animal/$_uuidAnimalPrueba',
-        );
-        expect(enlaceWeb.esValido, isFalse);
-        expect(
-          enlaceWeb.motivoRechazo,
-          MotivoRechazoQr.enlaceExternoNoPermitido,
-        );
+      final enlaceWeb = ServicioQrAnimales.validarCodigoQrAnimal(
+        'https://espoch.edu.ec/animal/$_uuidAnimalPrueba',
+      );
+      expect(enlaceWeb.esValido, isFalse);
+      expect(enlaceWeb.motivoRechazo, MotivoRechazoQr.enlaceExternoNoPermitido);
 
-        final enlaceRecuperacion = ServicioQrAnimales.validarCodigoQrAnimal(
-          'patitasespoch://restablecer?code=abc123',
-        );
-        expect(enlaceRecuperacion.esValido, isFalse);
-        expect(
-          enlaceRecuperacion.motivoRechazo,
-          MotivoRechazoQr.enlaceRecuperacionNoValido,
-        );
+      final enlaceRecuperacion = ServicioQrAnimales.validarCodigoQrAnimal(
+        'patitasespoch://restablecer?code=abc123',
+      );
+      expect(enlaceRecuperacion.esValido, isFalse);
+      expect(
+        enlaceRecuperacion.motivoRechazo,
+        MotivoRechazoQr.enlaceRecuperacionNoValido,
+      );
 
-        final esquemaAjeno = ServicioQrAnimales.validarCodigoQrAnimal(
-          'otro-sistema://animal/$_uuidAnimalPrueba',
-        );
-        expect(esquemaAjeno.esValido, isFalse);
-        expect(esquemaAjeno.motivoRechazo, MotivoRechazoQr.formatoAjeno);
+      final esquemaAjeno = ServicioQrAnimales.validarCodigoQrAnimal(
+        'otro-sistema://animal/$_uuidAnimalPrueba',
+      );
+      expect(esquemaAjeno.esValido, isFalse);
+      expect(esquemaAjeno.motivoRechazo, MotivoRechazoQr.formatoAjeno);
 
-        final uuidMalformado = ServicioQrAnimales.validarCodigoQrAnimal(
-          'patitas-espoch://animal/no-es-un-uuid',
-        );
-        expect(uuidMalformado.esValido, isFalse);
-        expect(uuidMalformado.motivoRechazo, MotivoRechazoQr.uuidInvalido);
+      final uuidMalformado = ServicioQrAnimales.validarCodigoQrAnimal(
+        'patitas-espoch://animal/no-es-un-uuid',
+      );
+      expect(uuidMalformado.esValido, isFalse);
+      expect(uuidMalformado.motivoRechazo, MotivoRechazoQr.uuidInvalido);
 
-        final conParametrosExtra = ServicioQrAnimales.validarCodigoQrAnimal(
-          'patitas-espoch://animal/$_uuidAnimalPrueba?token=secreto',
-        );
-        expect(conParametrosExtra.esValido, isFalse);
-        expect(conParametrosExtra.motivoRechazo, MotivoRechazoQr.uuidInvalido);
-      },
-    );
+      final conParametrosExtra = ServicioQrAnimales.validarCodigoQrAnimal(
+        'patitas-espoch://animal/$_uuidAnimalPrueba?token=secreto',
+      );
+      expect(conParametrosExtra.esValido, isFalse);
+      expect(conParametrosExtra.motivoRechazo, MotivoRechazoQr.uuidInvalido);
+    });
 
-    test(
-      'Valida la entrada manual de prueba admitiendo QR canónico, PAT-<UUID> o UUID sin abrir enlaces web',
-      () {
-        expect(
-          ServicioQrAnimales.validarEntradaManualPrueba(
-            'PAT-$_uuidAnimalPrueba',
-          ).idAnimal,
-          _uuidAnimalPrueba,
-        );
-        expect(
-          ServicioQrAnimales.validarEntradaManualPrueba(
-            _uuidAnimalPrueba,
-          ).idAnimal,
-          _uuidAnimalPrueba,
-        );
-        expect(
-          ServicioQrAnimales.validarEntradaManualPrueba(
-            'https://sitio-externo.ejemplo/qr',
-          ).esValido,
-          isFalse,
-        );
-      },
-    );
+    test('Valida la entrada manual de prueba admitiendo QR canónico, PAT-<UUID> o UUID sin abrir enlaces web', () {
+      expect(
+        ServicioQrAnimales.validarEntradaManualPrueba('PAT-$_uuidAnimalPrueba')
+            .idAnimal,
+        _uuidAnimalPrueba,
+      );
+      expect(
+        ServicioQrAnimales.validarEntradaManualPrueba(_uuidAnimalPrueba)
+            .idAnimal,
+        _uuidAnimalPrueba,
+      );
+      expect(
+        ServicioQrAnimales.validarEntradaManualPrueba(
+          'https://sitio-externo.ejemplo/qr',
+        ).esValido,
+        isFalse,
+      );
+    });
   });
 
   group('Visualización, caché y administración del QR en la ficha', () {
@@ -307,11 +348,13 @@ void main() {
           MaterialApp(
             home: PantallaFichaAnimal(
               animal: animal,
+              generarPlacaQr: _generarPlacaSimulada,
               perfil: _crearPerfil(RolUsuario.usuarioGeneral),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        await abrirPestanaFicha(tester, 'qr');
 
         expect(
           find.byKey(const ValueKey('contenedor_imagen_qr_animal')),
@@ -324,15 +367,21 @@ void main() {
         expect(proveedorQr.solicitudes, 1);
 
         // 2. Personal Autorizado: visualiza el QR pero NO el panel de administración, reutilizando la caché
+        proveedorAnimales.animales = [
+          _crearAnimalConUuid(nombre: 'Canela Actualizada'),
+        ];
         await tester.pumpWidget(
           MaterialApp(
             home: PantallaFichaAnimal(
-              animal: _crearAnimalConUuid(nombre: 'Canela Actualizada'),
+              key: const ValueKey('ficha_qr_personal'),
+              animal: proveedorAnimales.animales.first,
+              generarPlacaQr: _generarPlacaSimulada,
               perfil: _crearPerfil(RolUsuario.personalAutorizado),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        await abrirPestanaFicha(tester, 'qr');
 
         expect(
           find.byKey(const ValueKey('contenedor_imagen_qr_animal')),
@@ -345,15 +394,19 @@ void main() {
         expect(proveedorQr.solicitudes, 1);
 
         // 3. Administrador: visualiza el QR y también el panel de administración del código QR
+        proveedorAnimales.animales = [animal];
         await tester.pumpWidget(
           MaterialApp(
             home: PantallaFichaAnimal(
               animal: animal,
+              generarPlacaQr: _generarPlacaSimulada,
               perfil: _crearPerfil(RolUsuario.administrador),
+              key: const ValueKey('ficha_qr_admin'),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        await abrirPestanaFicha(tester, 'qr');
 
         expect(
           find.byKey(const ValueKey('panel_administracion_qr')),
@@ -381,20 +434,19 @@ void main() {
           MaterialApp(
             home: PantallaFichaAnimal(
               animal: animal,
+              generarPlacaQr: _generarPlacaSimulada,
               perfil: _crearPerfil(RolUsuario.usuarioGeneral),
             ),
           ),
         );
         await tester.pumpAndSettle();
+        await abrirPestanaFicha(tester, 'qr');
 
         expect(
           find.byKey(const ValueKey('estado_error_qr_animal')),
           findsOneWidget,
         );
-        expect(
-          find.textContaining('límite de solicitudes'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('límite de solicitudes'), findsOneWidget);
         expect(proveedorQr.solicitudes, 1);
 
         // Al restablecer el proveedor y pulsar Reintentar, obtiene y muestra el QR
@@ -411,6 +463,186 @@ void main() {
           findsOneWidget,
         );
         expect(proveedorQr.solicitudes, 2);
+      },
+    );
+  });
+
+  group('Regresiones del QR y de la placa personalizada', () {
+    test('No almacena un PNG truncado con firma válida', () async {
+      proveedorQr.bytesRespuesta = Uint8List.fromList(
+        _qrRealA.take(32).toList(),
+      );
+      await expectLater(
+        ServicioQrAnimales.obtenerImagenQr(_uuidAnimalPrueba),
+        throwsA(isA<ExcepcionQrAnimal>()),
+      );
+      expect(
+        ServicioQrAnimales.obtenerImagenEnCache(_uuidAnimalPrueba),
+        isNull,
+      );
+      proveedorQr.bytesRespuesta = _qrRealA;
+      expect(
+        await ServicioQrAnimales.obtenerImagenQr(_uuidAnimalPrueba),
+        same(_qrRealA),
+      );
+    });
+
+    test('Recargas simultáneas comparten una solicitud y limpiar caché invalida respuestas antiguas', () async {
+      final diferido = _ProveedorQrDiferido();
+      ServicioQrAnimales.configurarProveedorPrueba(diferido);
+      final antigua = ServicioQrAnimales.obtenerImagenQr(_uuidAnimalPrueba);
+      final duplicada = ServicioQrAnimales.obtenerImagenQr(
+        _uuidAnimalPrueba,
+        forzarRecarga: true,
+      );
+      expect(identical(antigua, duplicada), isTrue);
+      expect(diferido.solicitudes, hasLength(1));
+      ServicioQrAnimales.limpiarCache();
+      final nueva = ServicioQrAnimales.obtenerImagenQr(_uuidAnimalPrueba);
+      expect(diferido.solicitudes, hasLength(2));
+      diferido.solicitudes[1].complete(_qrRealA);
+      await nueva;
+      diferido.solicitudes[0].complete(_pngPruebaValido);
+      await antigua;
+      expect(
+        ServicioQrAnimales.obtenerImagenEnCache(_uuidAnimalPrueba),
+        same(_qrRealA),
+      );
+    });
+
+    testWidgets(
+      'Una respuesta QR anterior no reemplaza la imagen de otro animal',
+      (tester) async {
+        final diferido = _ProveedorQrDiferido();
+        ServicioQrAnimales.configurarProveedorPrueba(diferido);
+        Widget tarjeta(AnimalModelo animal) => MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TarjetaQrAnimalPatitas(
+                animal: animal,
+                generarPlacaQr: _generarPlacaSimulada,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(tarjeta(_crearAnimalConUuid()));
+        await tester.pump();
+        await tester.pumpWidget(
+          tarjeta(
+            _crearAnimalConUuid(
+              id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+              nombre: 'Luna',
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(diferido.solicitudes, hasLength(2));
+        diferido.solicitudes[1].complete(_qrRealB);
+        await tester.pumpAndSettle();
+        diferido.solicitudes[0].complete(_qrRealA);
+        await tester.pumpAndSettle();
+        final imagen = tester.widget<Image>(
+          find.byKey(const ValueKey('imagen_qr_animal')),
+        );
+        expect((imagen.image as MemoryImage).bytes, same(_qrRealB));
+      },
+    );
+
+    testWidgets(
+      'La placa real genera PNG de 1080 por 1600 con logo y sin foto',
+      (tester) async {
+        final placa = await tester.runAsync(
+          () => PlacaQrPatitas.generar(
+            qr: _qrRealA,
+            nombre: 'Canela',
+            urlFotografia: null,
+          ),
+        );
+        expect(placa, isNotNull);
+        final bytes = placa!;
+        expect(ServicioQrAnimales.esImagenPngValida(bytes), isTrue);
+        final cabecera = ByteData.sublistView(bytes);
+        expect(cabecera.getUint32(16), 1080);
+        expect(cabecera.getUint32(20), 1600);
+      },
+    );
+
+    testWidgets(
+      'Descarga la misma imagen que la vista previa y exige administrador activo',
+      (tester) async {
+        proveedorQr.bytesRespuesta = _qrRealA;
+        final animal = _crearAnimalConUuid();
+        final guardados = <Uint8List>[];
+        final nombres = <String>[];
+        var generaciones = 0;
+        Future<Uint8List> generar({
+          required Uint8List qr,
+          required String nombre,
+          required String? urlFotografia,
+        }) async {
+          generaciones++;
+          expect(qr, same(_qrRealA));
+          expect(nombre, animal.nombre);
+          return Uint8List.fromList(
+            qr,
+          ); // Doble de la composición, con identidad propia.
+        }
+
+        Future<String?> guardar(String nombre, Uint8List bytes) async {
+          nombres.add(nombre);
+          guardados.add(bytes);
+          return nombre;
+        }
+
+        Future<void> montar(RolUsuario rol, {bool activo = true}) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: TarjetaQrAnimalPatitas(
+                    animal: animal,
+                    perfil: PerfilUsuarioModelo(
+                      idUsuario: '11111111-1111-4111-8111-111111111111',
+                      idRol: rol.idRol,
+                      rol: rol,
+                      nombreCompleto: 'Prueba QR',
+                      correo: 'prueba@espoch.edu.ec',
+                      activo: activo,
+                    ),
+                    generarPlacaQr: generar,
+                    guardarPlacaQr: guardar,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final descarga = find.byKey(const ValueKey('descargar_qr_admin'));
+        for (final rol in [
+          RolUsuario.usuarioGeneral,
+          RolUsuario.personalAutorizado,
+        ]) {
+          await montar(rol);
+          expect(descarga, findsNothing);
+        }
+        await montar(RolUsuario.administrador, activo: false);
+        expect(descarga, findsNothing);
+        await montar(RolUsuario.administrador);
+        expect(descarga, findsOneWidget);
+        final imagen = tester.widget<Image>(
+          find.byKey(const ValueKey('imagen_qr_animal')),
+        );
+        final bytesVista = (imagen.image as MemoryImage).bytes;
+        await tester.ensureVisible(descarga);
+        await tester.tap(descarga);
+        await tester.pumpAndSettle();
+        expect(guardados, hasLength(1));
+        expect(guardados.single, same(bytesVista));
+        expect(nombres.single, 'Patitas_ESPOCH_Canela_11111111_Placa_QR.png');
+        expect(generaciones, 1);
+        expect(proveedorQr.solicitudes, 1);
       },
     );
   });

@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'soporte/navegacion_ficha_prueba.dart';
+
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:patitas_espoch/componentes/avistamientos_recientes.dart';
@@ -163,6 +166,7 @@ Future<void> abrirFichaG04(WidgetTester tester) async {
 
   await tester.pumpAndSettle();
 
+  await abrirPestanaFicha(tester, 'ubicacion');
   final boton = find.byKey(const ValueKey('reportar_desde_ficha'));
 
   await tester.ensureVisible(boton);
@@ -367,6 +371,7 @@ void main() {
 
     expect(find.byType(PantallaFichaAnimal), findsOneWidget);
 
+    await abrirPestanaFicha(tester, 'ubicacion');
     expect(find.textContaining('Nuevo reporte confirmado G04'), findsWidgets);
 
     expect(find.textContaining('Sector Administrativo'), findsWidgets);
@@ -676,6 +681,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await abrirPestanaFicha(tester, 'ubicacion');
     final botonTrazar = find.byKey(
       const ValueKey('trazar_ruta_ultimo_avistamiento'),
     );
@@ -728,13 +734,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await abrirPestanaFicha(tester, 'ubicacion');
       expect(find.text('Mapa pendiente de integración'), findsNothing);
-      expect(find.text('Ubicación del último avistamiento'), findsOneWidget);
+      expect(find.text('Último avistamiento'), findsOneWidget);
       expect(find.textContaining('-1.65480, -78.67950'), findsOneWidget);
-      expect(
-        find.textContaining('Sector detectado: Sector Administrativo'),
-        findsOneWidget,
-      );
+      expect(find.text('Sector Administrativo'), findsOneWidget);
 
       final botonTrazar = find.byKey(
         const ValueKey('trazar_ruta_ultimo_avistamiento'),

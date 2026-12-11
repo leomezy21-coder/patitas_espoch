@@ -4,6 +4,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'soporte/navegacion_ficha_prueba.dart';
+
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_evaluar_animal.dart';
@@ -186,6 +189,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Seguro'), findsOneWidget);
+        if (rol == RolUsuario.usuarioGeneral) {
+          expect(
+            find.byKey(const ValueKey('gestionar_ficha_animal')),
+            findsNothing,
+          );
+        } else {
+          await abrirGestionFicha(tester);
+        }
         expect(
           find.text('Revisar registro básico'),
           rol == RolUsuario.administrador ? findsOneWidget : findsNothing,
@@ -198,6 +209,9 @@ void main() {
           find.text('Evaluar comportamiento'),
           rol == RolUsuario.personalAutorizado ? findsOneWidget : findsNothing,
         );
+        if (rol != RolUsuario.usuarioGeneral) {
+          await cerrarGestionFicha(tester);
+        }
         expect(tester.takeException(), isNull);
       }
     },
@@ -372,14 +386,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Fichas pendientes'), findsOneWidget);
-      expect(find.text('No hay fichas pendientes por completar'), findsOneWidget);
+      expect(
+        find.text('No hay fichas pendientes por completar'),
+        findsOneWidget,
+      );
       expect(find.text('Luna'), findsNothing);
 
       // El catalogo general y la revision del administrador conservan el animal Seguro.
       await tester.pumpWidget(
-        const MaterialApp(
-          home: PantallaReportesAnimales(perfil: perfilAdmin),
-        ),
+        const MaterialApp(home: PantallaReportesAnimales(perfil: perfilAdmin)),
       );
       await tester.pumpAndSettle();
       expect(find.text('Revisión de animales'), findsOneWidget);
@@ -479,10 +494,7 @@ void main() {
 
       // 2. Cuando existe un registro basico pendiente de revision administrativa,
       //    aparece unicamente ese registro y al aprobarlo y volver desaparece del listado.
-      proveedor.animales = [
-        registroAprobadoSeguro,
-        registroPendienteRevision,
-      ];
+      proveedor.animales = [registroAprobadoSeguro, registroPendienteRevision];
 
       await tester.ensureVisible(tarjetaAdmin);
       await tester.tap(tarjetaAdmin);
@@ -495,6 +507,7 @@ void main() {
       await tester.tap(find.text('Michi'));
       await tester.pumpAndSettle();
 
+      await abrirGestionFicha(tester);
       final botonRevisar = find.text('Revisar registro básico');
       await tester.ensureVisible(botonRevisar);
       await tester.tap(botonRevisar);
@@ -508,7 +521,7 @@ void main() {
       final botonVolver = find.byKey(
         const ValueKey('volver_catalogo_desde_ficha'),
       );
-      await tester.ensureVisible(botonVolver);
+      await mostrarControlFicha(tester, botonVolver);
       await tester.tap(botonVolver);
       await tester.pumpAndSettle();
 
@@ -522,73 +535,70 @@ void main() {
     },
   );
 
-  test(
-    'V01: VacunacionAnimal mapea modalidades Vacuna aplicada y Programar vacuna separando fecha aplicada y próxima dosis',
-    () {
-      final sinProxima = VacunacionAnimal.desdeMapa({
-        'id_vacunacion': 'vac-1',
-        'nombre': 'Antirrábica',
-        'fecha_aplicacion': '2026-03-15',
-        'proxima_dosis': null,
-        'observaciones': 'Dosis única anual',
-      });
-      expect(sinProxima.fecha, '2026-03-15');
-      expect(sinProxima.proximaDosis, isNull);
-      expect(sinProxima.esAplicada, isTrue);
-      expect(sinProxima.esProgramada, isFalse);
-      expect(sinProxima.modalidad, ModalidadVacunacion.aplicada);
-      expect(sinProxima.tieneProximaDosis, isFalse);
-      expect(sinProxima.texto, 'Antirrábica (2026-03-15)');
+  test('V01: VacunacionAnimal mapea modalidades Vacuna aplicada y Programar vacuna separando fecha aplicada y próxima dosis', () {
+    final sinProxima = VacunacionAnimal.desdeMapa({
+      'id_vacunacion': 'vac-1',
+      'nombre': 'Antirrábica',
+      'fecha_aplicacion': '2026-03-15',
+      'proxima_dosis': null,
+      'observaciones': 'Dosis única anual',
+    });
+    expect(sinProxima.fecha, '2026-03-15');
+    expect(sinProxima.proximaDosis, isNull);
+    expect(sinProxima.esAplicada, isTrue);
+    expect(sinProxima.esProgramada, isFalse);
+    expect(sinProxima.modalidad, ModalidadVacunacion.aplicada);
+    expect(sinProxima.tieneProximaDosis, isFalse);
+    expect(sinProxima.texto, 'Antirrábica (2026-03-15)');
 
-      final conProxima = VacunacionAnimal.desdeMapa({
-        'id_vacunacion': 'vac-2',
-        'nombre': 'Quíntuple canina',
-        'fecha_aplicacion': '2026-05-10',
-        'proxima_dosis': '2027-05-10',
-        'observaciones': 'Refuerzo programado',
-      });
-      expect(conProxima.fecha, '2026-05-10');
-      expect(conProxima.proximaDosis, '2027-05-10');
-      expect(conProxima.esAplicada, isTrue);
-      expect(conProxima.esProgramada, isFalse);
-      expect(conProxima.tieneProximaDosis, isTrue);
-      expect(
-        conProxima.texto,
-        'Quíntuple canina (2026-05-10) · Próxima dosis: 2027-05-10',
-      );
+    final conProxima = VacunacionAnimal.desdeMapa({
+      'id_vacunacion': 'vac-2',
+      'nombre': 'Quíntuple canina',
+      'fecha_aplicacion': '2026-05-10',
+      'proxima_dosis': '2027-05-10',
+      'observaciones': 'Refuerzo programado',
+    });
+    expect(conProxima.fecha, '2026-05-10');
+    expect(conProxima.proximaDosis, '2027-05-10');
+    expect(conProxima.esAplicada, isTrue);
+    expect(conProxima.esProgramada, isFalse);
+    expect(conProxima.tieneProximaDosis, isTrue);
+    expect(
+      conProxima.texto,
+      'Quíntuple canina (2026-05-10) · Próxima dosis: 2027-05-10',
+    );
 
-      final programadaFutura = VacunacionAnimal.desdeMapa({
-        'id_vacunacion': 'vac-3',
-        'nombre': 'Triple felina',
-        'fecha_aplicacion': null,
-        'proxima_dosis': '2027-08-20',
-        'observaciones': 'Campaña programada',
-      });
-      expect(programadaFutura.fecha, isEmpty);
-      expect(programadaFutura.proximaDosis, '2027-08-20');
-      expect(programadaFutura.esAplicada, isFalse);
-      expect(programadaFutura.esProgramada, isTrue);
-      expect(programadaFutura.modalidad, ModalidadVacunacion.programada);
-      expect(programadaFutura.etiquetaEstado, 'Programada');
-      expect(programadaFutura.texto, 'Triple felina (Programada: 2027-08-20)');
+    final programadaFutura = VacunacionAnimal.desdeMapa({
+      'id_vacunacion': 'vac-3',
+      'nombre': 'Triple felina',
+      'fecha_aplicacion': null,
+      'proxima_dosis': '2027-08-20',
+      'observaciones': 'Campaña programada',
+    });
+    expect(programadaFutura.fecha, isEmpty);
+    expect(programadaFutura.proximaDosis, '2027-08-20');
+    expect(programadaFutura.esAplicada, isFalse);
+    expect(programadaFutura.esProgramada, isTrue);
+    expect(programadaFutura.modalidad, ModalidadVacunacion.programada);
+    expect(programadaFutura.etiquetaEstado, 'Programada');
+    expect(programadaFutura.texto, 'Triple felina (Programada: 2027-08-20)');
 
-      // Una vacuna solo programada NO se contabiliza en vacunasAplicadas
-      final fichaConProgramada = AnimalModelo.desdeSupabase({
-        'id_animal': 'michi-prog',
-        'activo': true,
-        'vacunaciones': [
-          {
-            'id_vacunacion': 'vac-3',
-            'nombre': 'Triple felina',
-            'fecha_aplicacion': null,
-            'proxima_dosis': '2027-08-20',
-          },
-        ],
-      });
-      expect(fichaConProgramada.historialVacunaciones, hasLength(1));
-      expect(fichaConProgramada.vacunasAplicadas, isEmpty);
-    },
-  );
+    // Una vacuna solo programada NO se contabiliza en vacunasAplicadas
+    final fichaConProgramada = AnimalModelo.desdeSupabase({
+      'id_animal': 'michi-prog',
+      'activo': true,
+      'vacunaciones': [
+        {
+          'id_vacunacion': 'vac-3',
+          'nombre': 'Triple felina',
+          'fecha_aplicacion': null,
+          'proxima_dosis': '2027-08-20',
+        },
+      ],
+    });
+    expect(fichaConProgramada.historialVacunaciones, hasLength(1));
+    expect(fichaConProgramada.vacunasAplicadas, isEmpty);
+  });
 
   testWidgets(
     'V01: Personal autorizado crea, valida fechas, edita y desprograma próxima dosis; la ficha muestra el historial actualizado',
@@ -628,7 +638,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Abrir pantalla Evaluar vacunación (exclusiva de personal_autorizado)
-      final botonEvaluarVacunacion = find.text('Evaluar vacunación');
+      await abrirPestanaFicha(tester, 'salud');
+      final botonEvaluarVacunacion = find.byKey(
+        const ValueKey('evaluar_vacunacion_desde_salud'),
+      );
       await hacerVisible(tester, botonEvaluarVacunacion);
       await tester.tap(botonEvaluarVacunacion);
       await tester.pumpAndSettle();
@@ -717,12 +730,13 @@ void main() {
 
       // De vuelta en la ficha del animal, se muestra la vacuna con su fecha aplicada y próxima dosis
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
-      expect(
-        find.textContaining(
-          'Antirrábica (2026-04-10) · Próxima dosis: 2027-04-10',
-        ),
-        findsOneWidget,
-      );
+      await abrirPestanaFicha(tester, 'salud');
+      expect(find.text('Antirrábica'), findsOneWidget);
+      expect(find.text('Aplicada'), findsOneWidget);
+      expect(find.text('Aplicación'), findsOneWidget);
+      expect(find.text('10/04/2026'), findsOneWidget);
+      expect(find.text('Próxima dosis'), findsOneWidget);
+      expect(find.text('10/04/2027'), findsOneWidget);
 
       // 5. Volver a abrir Evaluar vacunación para editar la próxima dosis y luego dejarla sin programar
       await hacerVisible(tester, botonEvaluarVacunacion);
@@ -770,12 +784,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // La ficha ahora muestra la vacunación conservando su fecha de aplicación y 'Próxima dosis: Sin programar'
-      expect(
-        find.textContaining(
-          'Antirrábica (2026-04-10) · Próxima dosis: Sin programar',
-        ),
-        findsOneWidget,
-      );
+      await abrirPestanaFicha(tester, 'salud');
+      expect(find.text('Antirrábica'), findsOneWidget);
+      expect(find.text('Aplicada'), findsOneWidget);
+      expect(find.text('Aplicación'), findsOneWidget);
+      expect(find.text('10/04/2026'), findsOneWidget);
+      expect(find.text('Próxima dosis'), findsOneWidget);
+      expect(find.text('Sin programar'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -783,6 +798,10 @@ void main() {
   testWidgets(
     'V01: Modalidad Programar vacuna exige fecha futura, no se registra como aplicada y luego puede editarse a Vacuna aplicada',
     (tester) async {
+      final futura = DateTime.now().add(const Duration(days: 365));
+      final fechaFutura = futura.toIso8601String().substring(0, 10);
+      final fechaFuturaVisible =
+          '${fechaFutura.substring(8, 10)}/${fechaFutura.substring(5, 7)}/${fechaFutura.substring(0, 4)}';
       final animalInicial = AnimalModelo.desdeSupabase({
         'id_animal': 'luna-prog-v01',
         'identificador': 'PAT-luna-prog',
@@ -817,7 +836,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final botonEvaluarVacunacion = find.text('Evaluar vacunación');
+      await abrirPestanaFicha(tester, 'salud');
+      final botonEvaluarVacunacion = find.byKey(
+        const ValueKey('evaluar_vacunacion_desde_salud'),
+      );
       await hacerVisible(tester, botonEvaluarVacunacion);
       await tester.tap(botonEvaluarVacunacion);
       await tester.pumpAndSettle();
@@ -864,7 +886,7 @@ void main() {
 
       // Ingresar una fecha futura válida
       await hacerVisible(tester, campoFechaProgramada);
-      await tester.enterText(campoFechaProgramada, '2027-09-15');
+      await tester.enterText(campoFechaProgramada, fechaFutura);
       await tester.pumpAndSettle();
       await hacerVisible(tester, botonGuardar);
       await tester.tap(botonGuardar);
@@ -872,12 +894,11 @@ void main() {
 
       // En la ficha del animal aparece como Programada y NO como Vacunado ni Aplicada
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
-      expect(
-        find.textContaining(
-          'Triple felina (Programada: 2027-09-15) · Estado: Programada',
-        ),
-        findsOneWidget,
-      );
+      await abrirPestanaFicha(tester, 'salud');
+      expect(find.text('Triple felina'), findsOneWidget);
+      expect(find.text('Programada'), findsOneWidget);
+      expect(find.text('Fecha prevista'), findsOneWidget);
+      expect(find.text(fechaFuturaVisible), findsOneWidget);
       expect(proveedor.animales.first.vacunasAplicadas, isEmpty);
       expect(
         proveedor.animales.first.historialVacunaciones.single.esProgramada,
@@ -891,7 +912,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Programada'), findsOneWidget);
-      expect(find.text('Fecha programada: 2027-09-15'), findsOneWidget);
+      expect(find.text('Fecha programada: $fechaFutura'), findsOneWidget);
 
       final botonEditar = find.widgetWithText(OutlinedButton, 'Editar');
       await hacerVisible(tester, botonEditar);
@@ -918,12 +939,13 @@ void main() {
       await tester.tap(botonGuardar);
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining(
-          'Triple felina (2026-09-15) · Próxima dosis: 2027-09-15',
-        ),
-        findsOneWidget,
-      );
+      await abrirPestanaFicha(tester, 'salud');
+      expect(find.text('Triple felina'), findsOneWidget);
+      expect(find.text('Aplicada'), findsOneWidget);
+      expect(find.text('Aplicación'), findsOneWidget);
+      expect(find.text('15/09/2026'), findsOneWidget);
+      expect(find.text('Próxima dosis'), findsOneWidget);
+      expect(find.text(fechaFuturaVisible), findsOneWidget);
       expect(proveedor.animales.first.vacunasAplicadas, hasLength(1));
       expect(tester.takeException(), isNull);
     },
