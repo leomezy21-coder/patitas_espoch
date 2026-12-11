@@ -138,6 +138,18 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
               key: ValueKey('sede_$sede'),
               label: Text(sede == 'matriz' ? 'Matriz' : 'Tunshi'),
               selected: _sede == sede,
+              selectedColor: TemaPatitas.colorVerdeEsmeralda,
+              backgroundColor: Colors.white,
+              checkmarkColor: Colors.white,
+              labelStyle: TextStyle(
+                color: _sede == sede
+                    ? Colors.white
+                    : TemaPatitas.colorTextoPrincipal,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              materialTapTargetSize: MaterialTapTargetSize.padded,
               onSelected: _geocercas.any((z) => z.esCampus && z.sede == sede)
                   ? (_) {
                       setState(() => _sede = sede);
@@ -157,22 +169,63 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
         const Text(
           'Tunshi: únicamente el área delimitada en el trazado aprobado.',
         ),
-      if (_mostrarSectores)
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final zona in _geocercas.where(
-              (z) => !z.esCampus && z.sede == _sede,
-            ))
-              Text(
-                '${zona.codigo.startsWith('S') ? zona.codigo : '●'} · ${zona.nombre}',
-                style: TextStyle(color: _colorGeocerca(zona), fontSize: 12),
-              ),
-          ],
-        ),
     ],
   );
+  Widget _construirLeyendaSectores() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: TemaPatitas.colorBordeCampo),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Sectores del campus',
+          style: TextStyle(
+            color: TemaPatitas.colorMarronOscuro,
+            fontWeight: FontWeight.w800,
+            fontSize: 14,
+          ),
+        ),
+        const SizedBox(height: 6),
+        for (final zona in _geocercas.where(
+          (z) => !z.esCampus && z.sede == _sede,
+        ))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 14,
+                  height: 14,
+                  margin: const EdgeInsets.only(top: 3),
+                  decoration: BoxDecoration(
+                    color: _colorGeocerca(zona),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.black38),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${zona.codigo.startsWith('S') ? zona.codigo : '●'} · ${zona.nombre}',
+                    style: const TextStyle(
+                      color: TemaPatitas.colorTextoPrincipal,
+                      fontSize: 13,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
   bool _solicitandoUbicacion = false;
   UbicacionUsuarioCampus? _ubicacionUsuario;
   ResultadoUbicacionUsuario? _errorUbicacion;
@@ -388,6 +441,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                 const SizedBox(height: 12),
                 Card(
                   key: const Key('tarjeta_resumen_ruta_mapa'),
+                  color: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: const BorderSide(color: TemaPatitas.colorBordeCampo),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
@@ -418,22 +477,37 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                           ),
                         ],
                         const SizedBox(height: 10),
-                        Text(
-                          'Distancia: '
-                          '${(widget.rutaInicial!.distanciaMetros / 1000).toStringAsFixed(2)} km',
-                        ),
-                        Text(
-                          'Tiempo estimado: '
-                          '${(widget.rutaInicial!.duracionSegundos / 60).toStringAsFixed(1)} min',
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _construirMetricaRuta(
+                              Icons.route_rounded,
+                              'Distancia: '
+                              '${(widget.rutaInicial!.distanciaMetros / 1000).toStringAsFixed(2)} km',
+                            ),
+                            _construirMetricaRuta(
+                              Icons.schedule_rounded,
+                              'Tiempo estimado: '
+                              '${(widget.rutaInicial!.duracionSegundos / 60).toStringAsFixed(1)} min',
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         const Text(
                           'La ruta conduce al último lugar reportado. '
                           'No representa la ubicación actual del animal.',
                           textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: TemaPatitas.colorTextoSecundario,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
                         ),
-                        TextButton.icon(
+                        OutlinedButton.icon(
                           key: const Key('boton_enfocar_ruta_mapa'),
+                          style: estiloBotonSecundarioVerde(),
                           onPressed: _enfocarRuta,
                           icon: const Icon(Icons.route),
                           label: const Text('Enfocar ruta'),
@@ -442,6 +516,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                     ),
                   ),
                 ),
+              ],
+
+              if (_mostrarSectores &&
+                  _geocercas.any((z) => !z.esCampus && z.sede == _sede)) ...[
+                const SizedBox(height: 12),
+                _construirLeyendaSectores(),
               ],
 
               // Mantener el aviso de errores de OpenStreetMap
@@ -457,6 +537,33 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _construirMetricaRuta(IconData icono, String texto) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorVerdeClaro,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icono, size: 20, color: TemaPatitas.colorVerdeEsmeralda),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              texto,
+              style: const TextStyle(
+                color: TemaPatitas.colorVerdeOscuro,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1122,7 +1229,11 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
             style: estiloBotonSecundarioVerde(),
             onPressed: _centrarEnCampusMatriz,
             icon: const Icon(Icons.school_outlined, size: 19),
-            label: const Text('Centrar en Campus Matriz ESPOCH'),
+            label: Text(
+              _sede == 'matriz'
+                  ? 'Centrar en Campus Matriz ESPOCH'
+                  : 'Centrar en Tunshi',
+            ),
           ),
           if (_solicitandoUbicacion) ...[
             const SizedBox(height: 14),
@@ -1400,8 +1511,8 @@ class _BotonControlFlotanteMapa extends StatelessWidget {
         child: Tooltip(
           message: descripcion,
           child: SizedBox(
-            width: 42,
-            height: 42,
+            width: 48,
+            height: 48,
             child: Center(
               child: cargando
                   ? const SizedBox(
@@ -1412,7 +1523,7 @@ class _BotonControlFlotanteMapa extends StatelessWidget {
                         color: Color(0xFF0277BD),
                       ),
                     )
-                  : Icon(icono, color: colorIcono, size: 21),
+                  : Icon(icono, color: colorIcono, size: 23),
             ),
           ),
         ),

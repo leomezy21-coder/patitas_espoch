@@ -184,7 +184,11 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
           children: [
             Text(
               reporte.nombreAnimal,
-              style: Theme.of(context).textTheme.headlineSmall,
+              style: const TextStyle(
+                color: TemaPatitas.colorMarronOscuro,
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 12),
             if (reporte.urlFotografia?.isNotEmpty ?? false)
@@ -205,12 +209,37 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
                 label: const Text('Completar foto pendiente'),
               ),
             const SizedBox(height: 16),
-            Text('Avistado: ${reporte.fechaVisible}'),
-            Text('Coordenadas del reporte: ${reporte.coordenadas}'),
-            if (reporte.precisionMetros != null)
-              Text(
-                'Precisión registrada: ±${reporte.precisionMetros!.toStringAsFixed(1)} m',
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: TemaPatitas.colorBordeCampo),
               ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Datos del avistamiento',
+                    style: TextStyle(
+                      color: TemaPatitas.colorMarronOscuro,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Avistado: ${reporte.fechaVisible}'),
+                  const SizedBox(height: 6),
+                  Text('Coordenadas del reporte: ${reporte.coordenadas}'),
+                  if (reporte.precisionMetros != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Precisión registrada: ±${reporte.precisionMetros!.toStringAsFixed(1)} m',
+                    ),
+                  ],
+                ],
+              ),
+            ),
             if (reporte.tieneCoordenadasValidas) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -218,6 +247,8 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
                 onPressed: _calculandoRuta ? null : _trazarRutaAvistamiento,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: TemaPatitas.colorVerdeEsmeralda,
+                  backgroundColor: TemaPatitas.colorVerdeClaro,
+                  minimumSize: const Size(0, 48),
                   side: const BorderSide(
                     color: TemaPatitas.colorVerdeEsmeralda,
                   ),
