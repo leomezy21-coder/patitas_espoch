@@ -142,10 +142,10 @@ class _PantallaRecuperarContrasenaEstado
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Restablecer Contraseña',
+                    'Restablecer contraseña',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: TemaPatitas.colorMarronOscuro,
                     ),
@@ -193,7 +193,7 @@ class _PantallaRecuperarContrasenaEstado
                               ),
                             ),
                           )
-                        : const Text('Enviar Instrucciones'),
+                        : const Text('Enviar instrucciones'),
                   ),
                 ],
               ),

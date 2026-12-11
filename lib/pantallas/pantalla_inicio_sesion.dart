@@ -147,8 +147,8 @@ class _PantallaInicioSesionEstado extends State<PantallaInicioSesion> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const EncabezadoMarcaPatitas(alturaLogo: 94),
-            const SizedBox(height: 26),
+            const EncabezadoMarcaPatitas(alturaLogo: 92),
+            const SizedBox(height: 24),
 
             TarjetaFormularioPatitas(
               mostrarHojasDecorativas: true,
@@ -159,7 +159,7 @@ class _PantallaInicioSesionEstado extends State<PantallaInicioSesion> {
                     'Iniciar sesión',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 25,
+                      fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: TemaPatitas.colorMarronOscuro,
                     ),
@@ -187,7 +187,7 @@ class _PantallaInicioSesionEstado extends State<PantallaInicioSesion> {
                     onFieldSubmitted: (_) => _procesarInicioSesion(),
                     decoration: decoracionCampoAutenticacion(
                       etiqueta: 'Contraseña',
-                      textoSugerencia: 'Mínimo 8 caracteres',
+                      textoSugerencia: 'Escribe tu contraseña',
                       iconoPrefijo: Icons.lock_rounded,
                       iconoSufijo: IconButton(
                         icon: Icon(
@@ -299,22 +299,22 @@ class _PantallaInicioSesionEstado extends State<PantallaInicioSesion> {
                           );
                         },
                   style: TextButton.styleFrom(
-                    foregroundColor: TemaPatitas.colorNaranjaPrimario,
+                    foregroundColor: TemaPatitas.colorVerdeEsmeralda,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 4,
                       vertical: 4,
                     ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(0, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   child: const Text(
                     'Regístrate aquí',
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
-                      color: TemaPatitas.colorNaranjaPrimario,
+                      color: TemaPatitas.colorVerdeEsmeralda,
                       decoration: TextDecoration.underline,
-                      decorationColor: TemaPatitas.colorNaranjaPrimario,
+                      decorationColor: TemaPatitas.colorVerdeEsmeralda,
                     ),
                   ),
                 ),

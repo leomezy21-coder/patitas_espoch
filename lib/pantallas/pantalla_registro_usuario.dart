@@ -196,14 +196,24 @@ class _PantallaRegistroUsuarioEstado extends State<PantallaRegistroUsuario> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const EncabezadoMarcaPatitas(alturaLogo: 90),
-            const SizedBox(height: 22),
+            const EncabezadoMarcaPatitas(alturaLogo: 92),
+            const SizedBox(height: 24),
 
             TarjetaFormularioPatitas(
               mostrarHojasDecorativas: true,
               hijo: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const Text(
+                    'Crear cuenta',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: TemaPatitas.colorMarronOscuro,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   TextFormField(
                     controller: _controladorNombreCompleto,
                     textCapitalization: TextCapitalization.words,
@@ -238,7 +248,7 @@ class _PantallaRegistroUsuarioEstado extends State<PantallaRegistroUsuario> {
                     decoration:
                         decoracionCampoAutenticacion(
                           etiqueta: 'Contraseña',
-                          textoSugerencia: 'Mínimo 8 caracteres',
+                          textoSugerencia: 'Escribe tu contraseña',
                           iconoPrefijo: Icons.lock_rounded,
                           iconoSufijo: IconButton(
                             icon: Icon(
@@ -340,22 +350,22 @@ class _PantallaRegistroUsuarioEstado extends State<PantallaRegistroUsuario> {
                           );
                         },
                   style: TextButton.styleFrom(
-                    foregroundColor: TemaPatitas.colorNaranjaPrimario,
+                    foregroundColor: TemaPatitas.colorVerdeEsmeralda,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 4,
                       vertical: 4,
                     ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(0, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   child: const Text(
                     'Iniciar sesión',
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
-                      color: TemaPatitas.colorNaranjaPrimario,
+                      color: TemaPatitas.colorVerdeEsmeralda,
                       decoration: TextDecoration.underline,
-                      decorationColor: TemaPatitas.colorNaranjaPrimario,
+                      decorationColor: TemaPatitas.colorVerdeEsmeralda,
                     ),
                   ),
                 ),

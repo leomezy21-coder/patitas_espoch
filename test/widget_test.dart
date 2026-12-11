@@ -313,9 +313,12 @@ void main() {
       expect(find.text('Animales comunitarios'), findsOneWidget);
       expect(find.text('Ubicaciones y avistamientos'), findsOneWidget);
       expect(find.text('Registro de vacunación'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Ingresar'), findsOneWidget);
       expect(
-        find.widgetWithText(OutlinedButton, 'Crea una cuenta'),
+        find.widgetWithText(FilledButton, 'Iniciar sesión'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(OutlinedButton, 'Crear cuenta'),
         findsOneWidget,
       );
     },
@@ -375,10 +378,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Restablecer Contraseña'), findsOneWidget);
+    expect(find.text('Restablecer contraseña'), findsOneWidget);
     final botonEnviar = find.widgetWithText(
       FilledButton,
-      'Enviar Instrucciones',
+      'Enviar instrucciones',
     );
     expect(botonEnviar, findsOneWidget);
 
@@ -454,7 +457,7 @@ void main() {
       expect(find.byType(PantallaBienvenida), findsOneWidget);
 
       // Navegar a PantallaInicioSesion desde PantallaBienvenida
-      final botonIrLogin = find.widgetWithText(FilledButton, 'Ingresar');
+      final botonIrLogin = find.widgetWithText(FilledButton, 'Iniciar sesión');
       await tester.ensureVisible(botonIrLogin);
       await tester.tap(botonIrLogin);
       await tester.pumpAndSettle();
@@ -507,7 +510,7 @@ void main() {
 
       final botonIrRegistro = find.widgetWithText(
         OutlinedButton,
-        'Crea una cuenta',
+        'Crear cuenta',
       );
       await tester.ensureVisible(botonIrRegistro);
       await tester.tap(botonIrRegistro);

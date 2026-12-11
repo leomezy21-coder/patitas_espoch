@@ -164,7 +164,7 @@ class _PantallaNuevaContrasenaEstado extends State<PantallaNuevaContrasena> {
                     'Nueva contraseña',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 23,
+                      fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: TemaPatitas.colorMarronOscuro,
                     ),
@@ -193,7 +193,7 @@ class _PantallaNuevaContrasenaEstado extends State<PantallaNuevaContrasena> {
                     decoration:
                         decoracionCampoAutenticacion(
                           etiqueta: 'Nueva contraseña',
-                          textoSugerencia: 'Mínimo 8 caracteres',
+                          textoSugerencia: 'Escribe tu nueva contraseña',
                           iconoPrefijo: Icons.lock_rounded,
                           iconoSufijo: IconButton(
                             icon: Icon(

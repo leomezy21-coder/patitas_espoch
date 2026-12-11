@@ -124,7 +124,7 @@ class PantallaBienvenida extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text('Ingresar'),
+                Text('Iniciar sesión'),
                 SizedBox(width: 8),
                 Icon(Icons.arrow_forward_rounded, size: 22),
               ],
@@ -143,7 +143,7 @@ class PantallaBienvenida extends StatelessWidget {
               );
             },
             icon: const Icon(Icons.person_add_alt_1, size: 20),
-            label: const Text('Crea una cuenta'),
+            label: const Text('Crear cuenta'),
           ),
         ],
       ),

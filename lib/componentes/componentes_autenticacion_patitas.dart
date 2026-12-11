@@ -40,56 +40,71 @@ class FondoAutenticacionPatitas extends StatelessWidget {
             ),
           ),
           SafeArea(
-            child: LayoutBuilder(
-              builder: (contexto, restricciones) {
-                return SingleChildScrollView(
-                  padding: relleno,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: (restricciones.maxHeight - 32).clamp(
-                        0.0,
-                        double.infinity,
-                      ),
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (puedeRegresar)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: IconButton(
-                                    onPressed:
-                                        alPresionarRegreso ??
-                                        () => Navigator.of(context).maybePop(),
-                                    tooltip: 'Regresar',
-                                    style: IconButton.styleFrom(
-                                      backgroundColor: Colors.white.withValues(
-                                        alpha: 0.85,
-                                      ),
-                                      foregroundColor:
-                                          TemaPatitas.colorMarronOscuro,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.arrow_back_rounded,
-                                      size: 22,
-                                    ),
-                                  ),
-                                ),
+            child: Column(
+              children: [
+                if (puedeRegresar)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 468),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 4,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: IconButton(
+                            onPressed:
+                                alPresionarRegreso ??
+                                () => Navigator.of(context).maybePop(),
+                            tooltip: 'Regresar',
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.85,
                               ),
-                            hijo,
-                          ],
+                              foregroundColor: TemaPatitas.colorMarronOscuro,
+                            ),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              size: 22,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                );
-              },
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (contexto, restricciones) {
+                      final margen = relleno.resolve(
+                        Directionality.of(contexto),
+                      );
+
+                      return SingleChildScrollView(
+                        padding: relleno,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight:
+                                (restricciones.maxHeight - margen.vertical)
+                                    .clamp(0.0, double.infinity),
+                          ),
+                          child: Align(
+                            alignment: puedeRegresar
+                                ? const Alignment(0, -0.45)
+                                : Alignment.center,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 420),
+                              child: hijo,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -394,19 +409,30 @@ InputDecoration decoracionCampoAutenticacion({
 }) {
   return InputDecoration(
     labelText: etiqueta,
+    floatingLabelBehavior: FloatingLabelBehavior.always,
+    errorMaxLines: 3,
+    helperStyle: const TextStyle(
+      color: TemaPatitas.colorTextoSecundario,
+      fontSize: 13,
+      height: 1.35,
+    ),
     hintText: textoSugerencia,
     filled: true,
     fillColor: TemaPatitas.colorCremaCampo,
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-    prefixIcon: Icon(iconoPrefijo, color: TemaPatitas.colorGrisCampo, size: 22),
+    prefixIcon: Icon(
+      iconoPrefijo,
+      color: TemaPatitas.colorTextoSecundario,
+      size: 22,
+    ),
     suffixIcon: iconoSufijo,
     labelStyle: const TextStyle(
-      color: TemaPatitas.colorGrisCampo,
+      color: TemaPatitas.colorTextoSecundario,
       fontSize: 14,
       fontWeight: FontWeight.w500,
     ),
     hintStyle: TextStyle(
-      color: TemaPatitas.colorGrisCampo.withValues(alpha: 0.75),
+      color: TemaPatitas.colorTextoSecundario,
       fontSize: 13.5,
     ),
     border: OutlineInputBorder(
@@ -444,7 +470,7 @@ InputDecoration decoracionCampoAutenticacion({
 /// Estilo del boton principal naranja en forma de pildora (Ingresar, Iniciar sesion, Crear cuenta).
 ButtonStyle estiloBotonPrimarioNaranja() {
   return FilledButton.styleFrom(
-    backgroundColor: TemaPatitas.colorNaranjaPrimario,
+    backgroundColor: const Color(0xFFC24D0B),
     foregroundColor: Colors.white,
     disabledBackgroundColor: TemaPatitas.colorNaranjaPrimario.withValues(
       alpha: 0.55,
