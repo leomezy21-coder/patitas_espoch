@@ -133,13 +133,16 @@ DO $pruebas$
 
 DECLARE
 
-    v_copito uuid :=
-        '61588a39-46d8-46fa-83e0-a415fcd2d26d';
+    v_copito uuid := gen_random_uuid();
 
-    v_animal_prueba uuid :=
-        '1287ff72-a979-49fe-afc9-58b7a817f326';
+    v_animal_prueba uuid := gen_random_uuid();
 
     v_admin uuid;
+    u_general uuid := gen_random_uuid();
+    u_personal uuid := gen_random_uuid();
+    u_avistamiento uuid := gen_random_uuid();
+    u_incidencia uuid := gen_random_uuid();
+    v_trabajo jsonb;
     v_personal uuid;
 
     v_incidencia uuid;
@@ -171,39 +174,160 @@ BEGIN
     -- A. COMPROBAR ENTORNO
     -- =================================================
 
-    SELECT id_usuario
-    INTO v_admin
-    FROM public.perfiles_usuario
-    WHERE id_rol = 3
-      AND activo IS TRUE
-    LIMIT 1;
+    -- P08: Preparacion ficticia 76e.
 
+    IF EXISTS (
+        SELECT 1 FROM public.solicitudes_administrativas
+        WHERE estado IN ('pendiente','aprobada')
+    ) THEN
+        RAISE EXCEPTION 'Existe una solicitud administrativa abierta';
+    END IF;
 
-    -- Telegram utiliza roles asignados,
-    -- no solamente el rol seleccionado.
+    IF EXISTS (
+        SELECT 1 FROM public.registros_interoperabilidad
+        WHERE servicio='Gemini'
+        AND operacion='identificar_fotografia'
+        AND resultado='en_curso'
+    ) THEN
+        RAISE EXCEPTION 'Existe un analisis Gemini en curso';
+    END IF;
 
-    SELECT p.id_usuario
-    INTO v_personal
-    FROM public.perfiles_usuario p
-    WHERE p.activo IS TRUE
+    v_admin := gen_random_uuid();
 
-      AND EXISTS (
-          SELECT 1
-          FROM public.usuario_roles ur
-          WHERE ur.id_usuario = p.id_usuario
-            AND ur.id_rol = 2
-            AND ur.activo IS TRUE
-      )
+    INSERT INTO auth.users(id,email) VALUES
+      (v_admin,'p08b-admin-'||v_admin::text||'@espoch.edu.ec'),
+      (u_general,'p08b-general-'||u_general::text||'@espoch.edu.ec'),
+      (u_personal,'p08b-personal-'||u_personal::text||'@espoch.edu.ec');
 
-    ORDER BY EXISTS (
-        SELECT 1
-        FROM public.vinculaciones_telegram vt
-        WHERE vt.id_usuario = p.id_usuario
-          AND vt.activo IS TRUE
-    ) DESC, p.id_usuario
+    INSERT INTO public.usuario_roles
+      (id_usuario,id_rol,asignado_por,activo)
+    VALUES
+      (v_admin,3,v_admin,true),
+      (v_admin,2,v_admin,true),
+      (u_personal,2,v_admin,true)
+    ON CONFLICT (id_usuario,id_rol)
+    DO UPDATE SET activo=true;
 
-    LIMIT 1;
+    UPDATE public.perfiles_usuario SET id_rol=3,activo=true
+    WHERE id_usuario=v_admin;
 
+    UPDATE public.perfiles_usuario SET id_rol=2,activo=true
+    WHERE id_usuario=u_personal;
+
+    UPDATE public.perfiles_usuario SET id_rol=1,activo=true
+    WHERE id_usuario=u_general;
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,v_copito,'Ficha temporal P08E',
+        'Perro','','Macho','Prueba complementaria',
+        'https://res.cloudinary.com/prueba/image/upload/ficha.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||v_copito::text
+    );
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,v_animal_prueba,'Candidato temporal P08E',
+        'Perro','','Macho','Candidato ficticio',
+        'https://res.cloudinary.com/prueba/image/upload/candidato.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||v_animal_prueba::text
+    );
+
+    PERFORM public.preparar_avistamiento(
+        u_general,u_avistamiento,v_animal_prueba,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08E'
+    );
+
+    PERFORM public.registrar_avistamiento_con_foto(
+        u_general,u_avistamiento,v_animal_prueba,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08E',
+        'https://res.cloudinary.com/prueba/image/upload/avistamiento.png',
+        'patitas_espoch/avistamientos/'||u_general::text||'/'||u_avistamiento::text
+    );
+
+    PERFORM pg_temp.simular_identidad(u_general,'service_role');
+
+    SET LOCAL ROLE service_role;
+
+    v_trabajo := public.iniciar_identificacion_fotografica(
+        u_avistamiento,u_general
+    );
+
+    PERFORM public.finalizar_identificacion_fotografica(
+        (v_trabajo->>'id_analisis')::uuid,
+        u_general,
+        jsonb_build_array(
+            jsonb_build_object(
+                'id_animal',v_copito,
+                'explicacion','Coincidencia ficticia P08E'
+            )
+        )
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.comprobar(
+        EXISTS (
+            SELECT 1 FROM public.coincidencias_fotograficas
+            WHERE id_avistamiento=u_avistamiento
+            AND id_animal_candidato=v_copito
+        ),
+        'Coincidencia fotografica ficticia creada'
+    );
+
+    PERFORM pg_temp.simular_identidad(u_general);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_incidencia(
+        u_incidencia,v_copito,'herido',
+        'Incidencia temporal para prueba P08E',
+        NULL,NULL,NULL
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.simular_identidad(u_personal);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.actualizar_estado_incidencia(
+        u_incidencia,'reportada','en_atencion'
+    );
+
+    PERFORM public.actualizar_estado_incidencia(
+        u_incidencia,'en_atencion','resuelta'
+    );
+
+    RESET ROLE;
+
+    v_incidencia := u_incidencia;
+
+    PERFORM pg_temp.simular_identidad(v_admin);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.archivar_ficha_animal(v_copito);
+    PERFORM public.archivar_ficha_animal(v_animal_prueba);
+
+    RESET ROLE;
+
+    v_personal := u_personal;
+
+    INSERT INTO public.sincronizaciones_incidencias(
+        id_incidencia,servicio,estado,datos_enviados,
+        fecha_envio,reintentos,respuesta
+    )
+    VALUES(
+        u_incidencia,'telegram','enviado',
+        jsonb_build_object(
+            'operacion','aviso_prueba_i04',
+            'modalidad','general'
+        ),
+        clock_timestamp(),0,'id_mensaje=987654321'
+    );
+
+    RAISE NOTICE 'Datos ficticios P08E preparados correctamente';
 
     PERFORM pg_temp.comprobar(
         v_admin IS NOT NULL,

@@ -141,16 +141,17 @@ DECLARE
 
     v_propietario uuid;
 
-    v_copito uuid :=
-        '61588a39-46d8-46fa-83e0-a415fcd2d26d';
+    v_copito uuid := gen_random_uuid();
 
-    v_toffe uuid :=
-        '04d5520d-2e10-4427-9477-ea4724a164f5';
+    v_toffe uuid := gen_random_uuid();
 
-    v_jack uuid :=
-        '07a2f4cb-c6a3-4d9b-8c86-e72b485217ac';
+    v_jack uuid := gen_random_uuid();
 
     v_incidencia uuid;
+    v_avistamiento uuid := gen_random_uuid();
+    v_incidencia_activa uuid := gen_random_uuid();
+    v_animal_temporal uuid;
+    v_trabajo jsonb;
 
     v_notificacion uuid;
 
@@ -182,38 +183,165 @@ BEGIN
     -- A. COMPROBAR ENTORNO DE PRUEBAS
     -- =================================================
 
-    SELECT id_usuario INTO v_admin
+    -- P08: Datos ficticios de eliminacion.
 
-    FROM public.perfiles_usuario
+    IF EXISTS (
+        SELECT 1 FROM public.solicitudes_administrativas
+        WHERE estado IN ('pendiente','aprobada')
+    ) THEN
+        RAISE EXCEPTION 'Existe una solicitud administrativa abierta';
+    END IF;
 
-    WHERE id_rol = 3 AND activo IS TRUE
+    IF EXISTS (
+        SELECT 1 FROM public.registros_interoperabilidad
+        WHERE servicio='Gemini'
+        AND operacion='identificar_fotografia'
+        AND resultado='en_curso'
+    ) THEN
+        RAISE EXCEPTION 'Existe un analisis Gemini en curso';
+    END IF;
 
-    ORDER BY id_usuario
+    v_admin := gen_random_uuid();
+    v_general := gen_random_uuid();
+    v_personal := gen_random_uuid();
+    v_incidencia := gen_random_uuid();
 
-    LIMIT 1;
+    INSERT INTO auth.users(id,email) VALUES
+      (v_admin,'p08-admin-'||v_admin::text||'@espoch.edu.ec'),
+      (v_general,'p08-general-'||v_general::text||'@espoch.edu.ec'),
+      (v_personal,'p08-personal-'||v_personal::text||'@espoch.edu.ec');
 
+    INSERT INTO public.usuario_roles
+      (id_usuario,id_rol,asignado_por,activo)
+    VALUES
+      (v_admin,3,v_admin,true),
+      (v_admin,2,v_admin,true),
+      (v_personal,2,v_admin,true)
+    ON CONFLICT (id_usuario,id_rol)
+    DO UPDATE SET activo=true;
 
-    SELECT id_usuario INTO v_general
+    UPDATE public.perfiles_usuario SET id_rol=3,activo=true
+    WHERE id_usuario=v_admin;
 
-    FROM public.perfiles_usuario
+    UPDATE public.perfiles_usuario SET id_rol=2,activo=true
+    WHERE id_usuario=v_personal;
 
-    WHERE id_rol = 1 AND activo IS TRUE
+    UPDATE public.perfiles_usuario SET id_rol=1,activo=true
+    WHERE id_usuario=v_general;
 
-    ORDER BY id_usuario
+    FOREACH v_animal_temporal IN ARRAY
+        ARRAY[v_copito,v_toffe,v_jack]
+    LOOP
+        PERFORM public.registrar_animal_con_foto(
+            v_general,v_animal_temporal,
+            'Animal ficticio P08',
+            'Perro','','Macho','Prueba de eliminacion',
+            'https://res.cloudinary.com/prueba/image/upload/ficha.png',
+            'patitas_espoch/animales/'||v_general::text||'/'||v_animal_temporal::text
+        );
+    END LOOP;
 
-    LIMIT 1;
+    PERFORM pg_temp.simular_usuario(v_general);
+    SET LOCAL ROLE authenticated;
 
+    PERFORM public.registrar_incidencia(
+        v_incidencia,v_copito,'herido',
+        'Incidencia ficticia para prueba de eliminacion',
+        NULL,NULL,NULL
+    );
 
-    SELECT id_usuario INTO v_personal
+    PERFORM public.registrar_incidencia(
+        v_incidencia_activa,v_toffe,'herido',
+        'Incidencia activa ficticia',
+        NULL,NULL,NULL
+    );
 
-    FROM public.perfiles_usuario
+    RESET ROLE;
 
-    WHERE id_rol = 2 AND activo IS TRUE
+    PERFORM pg_temp.simular_usuario(v_personal);
+    SET LOCAL ROLE authenticated;
 
-    ORDER BY id_usuario
+    PERFORM public.actualizar_estado_incidencia(
+        v_incidencia,'reportada','en_atencion'
+    );
 
-    LIMIT 1;
+    PERFORM public.actualizar_estado_incidencia(
+        v_incidencia,'en_atencion','resuelta'
+    );
 
+    RESET ROLE;
+
+    INSERT INTO public.sincronizaciones_incidencias(
+        id_incidencia,servicio,estado,datos_enviados,
+        fecha_envio,reintentos,respuesta
+    )
+    VALUES(
+        v_incidencia,'telegram','enviado',
+        jsonb_build_object(
+            'operacion','aviso_prueba_i04',
+            'modalidad','general'
+        ),
+        clock_timestamp(),0,'id_mensaje=987654321'
+    );
+
+    PERFORM public.preparar_avistamiento(
+        v_general,v_avistamiento,v_jack,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento ficticio P08'
+    );
+
+    PERFORM public.registrar_avistamiento_con_foto(
+        v_general,v_avistamiento,v_jack,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento ficticio P08',
+        'https://res.cloudinary.com/prueba/image/upload/avistamiento.png',
+        'patitas_espoch/avistamientos/'||v_general::text||'/'||v_avistamiento::text
+    );
+
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object('role','service_role')::text,true
+    );
+
+    PERFORM set_config(
+        'request.jwt.claim.role','service_role',true
+    );
+
+    PERFORM set_config(
+        'request.jwt.claim.sub',v_general::text,true
+    );
+
+    SET LOCAL ROLE service_role;
+
+    v_trabajo := public.iniciar_identificacion_fotografica(
+        v_avistamiento,v_general
+    );
+
+    v_analisis := (v_trabajo->>'id_analisis')::uuid;
+
+    PERFORM public.finalizar_identificacion_fotografica(
+        v_analisis,v_general,'[]'::jsonb,'cuota_gemini'
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.simular_usuario(v_admin);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.archivar_ficha_animal(v_copito);
+    PERFORM public.archivar_ficha_animal(v_toffe);
+
+    RESET ROLE;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM public.notificaciones
+        WHERE id_incidencia=v_incidencia
+    ) THEN
+        RAISE EXCEPTION 'No se generaron notificaciones ficticias';
+    END IF;
+
+    RAISE NOTICE 'Datos ficticios P08 preparados correctamente';
 
     IF v_admin IS NULL THEN
 
@@ -802,17 +930,7 @@ BEGIN
     -- J. SIMULAR ANALISIS GEMINI EN CURSO
     -- =================================================
 
-    SELECT id_registro
-
-    INTO v_analisis
-
-    FROM public.registros_interoperabilidad
-
-    WHERE servicio = 'Gemini'
-
-      AND operacion = 'identificar_fotografia'
-
-    LIMIT 1;
+    -- Usar exclusivamente el analisis ficticio P08.
 
 
     IF v_analisis IS NOT NULL THEN
@@ -1363,6 +1481,7 @@ BEGIN
         FROM public.animales
 
         WHERE eliminado IS TRUE
+          AND id_animal IN (v_copito,v_toffe,v_jack)
 
     ) THEN
 

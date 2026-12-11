@@ -32,6 +32,45 @@ No ejecutar sobre una base existente ni sobre produccion.
 No ejecutar nuevamente los scripts historicos 01 a 78
 sobre esta base consolidada.
 
+## Actualizaciones posteriores a T18
+
+Para una reconstruccion nueva, despues de instalar los
+archivos 00 a 06, aplicar en este orden:
+
+1. ../sql/79_p02_correccion_permisos.sql
+2. ../sql/80_p02_correccion_privacidad.sql
+3. ../sql/81_p02_correccion_rpc_perfil.sql
+4. ../sql/82_i05_resumen_incidencias_sheets.sql
+5. ../sql/83_p05_consistencia_datos.sql
+6. ../sql/85_p08_correccion_permisos.sql
+
+Estos archivos contienen sus propias transacciones.
+Ejecutarlos individualmente mediante psql como postgres,
+con ON_ERROR_STOP=1 y sin --single-transaction adicional.
+
+El script 80 debe ejecutarse una sola vez sobre la base
+consolidada original, pues modifica funciones existentes
+y crea nuevas RPC.
+
+El script 84 y los demas scripts rollback corresponden
+exclusivamente a pruebas locales, no a la instalacion.
+
+Validacion actualizada: 10 de diciembre de 2026.
+
+- Reconstruccion independiente con Supabase CLI 3.5.0.
+- Instalacion correcta de los 13 archivos SQL.
+- 29 tablas coincidentes entre los esquemas public y privado.
+- 27 tablas publicas con RLS habilitado.
+- Sin diferencias en nombres de tablas ni estado de RLS.
+- Sin usuarios, animales ni incidencias iniciales.
+- 3 procesos programados.
+- Permisos P08 verificados.
+- Pruebas P05 aprobadas en sus 6 modulos.
+- Regresion en la base original: 27/27 scripts SQL,
+  198/198 pruebas Flutter y 101/101 pruebas Node.js.
+
+La reconstruccion actualizada fue validada localmente.
+
 ## Resultados comprobados
 
 - 29 tablas con RLS habilitado.

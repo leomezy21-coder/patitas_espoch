@@ -30,19 +30,39 @@ BEGIN
   END IF;
   RAISE NOTICE 'OK 3: exclusión por fecha de activación';
 
-  -- Usa una incidencia local real existente, sin modificar su descripción ni autor.
-  SELECT i.id_incidencia, i.fecha_registro INTO v_esperado, v_fecha
-  FROM public.incidencias i
-  JOIN public.perfiles_usuario p ON p.id_usuario = i.id_usuario_reporta
-  WHERE p.activo AND i.estado = 'reportada'
-    AND NOT EXISTS (SELECT 1 FROM public.sincronizaciones_incidencias s
-      WHERE s.id_incidencia = i.id_incidencia AND s.servicio = 'telegram'
-        AND s.datos_enviados ->> 'operacion' = 'aviso_prueba_i04')
-  ORDER BY i.fecha_registro DESC, i.id_incidencia
-  LIMIT 1;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'No hay incidencia local reportada sin envío previo. Crear una de prueba en el entorno local.';
-  END IF;
+  -- P08: Generar una incidencia temporal independiente.
+  DECLARE
+    u uuid := gen_random_uuid();
+    an uuid := gen_random_uuid();
+  BEGIN
+    v_esperado := gen_random_uuid();
+
+    INSERT INTO auth.users(id,email)
+    VALUES(u,'telegram-p08-'||u::text||'@espoch.edu.ec');
+
+    PERFORM public.registrar_animal_con_foto(
+      u,an,'Canela Telegram P08','Perro','Mestizo','Hembra',
+      'Ficha temporal de prueba',
+      'https://res.cloudinary.com/prueba/image/upload/telegram.png',
+      'patitas_espoch/animales/'||u::text||'/'||an::text
+    );
+
+    PERFORM set_config('request.jwt.claim.sub',u::text,true);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_incidencia(
+      v_esperado,an,'herido',
+      'Incidencia temporal para prueba Telegram',
+      NULL,NULL,NULL
+    );
+
+    RESET ROLE;
+
+    SELECT fecha_registro INTO STRICT v_fecha
+    FROM public.incidencias
+    WHERE id_incidencia=v_esperado;
+  END;
 
   UPDATE privado.configuracion_envio_telegram SET habilitado = true, desde = v_fecha WHERE id = 1;
   SELECT * INTO v_primero FROM public.reclamar_aviso_telegram_general();

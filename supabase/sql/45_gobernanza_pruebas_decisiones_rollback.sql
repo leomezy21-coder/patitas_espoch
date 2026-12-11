@@ -84,6 +84,74 @@ BEGIN
     FROM public.eventos_gobernanza ev WHERE ev.id_evento=en.id_evento AND ev.id_solicitud=s
       AND ev.tipo_evento='creada' AND en.canal IN ('correo','aplicacion');
   IF privado.gobernanza_iniciar_plazo(s) IS DISTINCT FROM true THEN RAISE EXCEPTION 'FALLO: no abrió el plazo.'; END IF;
+  -- P08: Validar y simular inicio de votacion.
+  IF EXISTS (
+    SELECT 1 FROM public.solicitudes_administrativas
+    WHERE id_solicitud=s AND mecanismo='votacion'
+  ) THEN
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.solicitudes_administrativas
+      WHERE id_solicitud=s
+        AND fecha_inicio_plazo BETWEEN
+            clock_timestamp()+interval '4 minutes'
+            AND clock_timestamp()+interval '5 minutes'
+        AND fecha_limite-fecha_inicio_plazo=interval '24 hours'
+    ) THEN
+      RAISE EXCEPTION 'Tiempos de votacion incorrectos';
+    END IF;
+
+    -- Un elector no puede votar antes del inicio.
+    BEGIN
+      PERFORM privado.gobernanza_votar(
+        (SELECT id_usuario
+         FROM public.electores_administrativos
+         WHERE id_solicitud=s
+         ORDER BY id_usuario LIMIT 1),
+        s,'a_favor'
+      );
+
+      RAISE EXCEPTION 'Permitio votar antes del inicio';
+
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE '%no ha iniciado%' THEN
+        RAISE;
+      END IF;
+    END;
+
+    -- Simular seis minutos transcurridos.
+    UPDATE public.solicitudes_administrativas
+    SET fecha_creacion=least(
+          fecha_creacion,
+          fecha_inicio_plazo-interval '6 minutes'
+        ),
+        fecha_inicio_plazo=fecha_inicio_plazo-interval '6 minutes',
+        fecha_limite=fecha_limite-interval '6 minutes'
+    WHERE id_solicitud=s;
+
+    RAISE NOTICE 'Inicio de 5 minutos y duracion de 24 horas: OK';
+
+  END IF;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   SELECT fecha_inicio_plazo,fecha_limite INTO v_inicio,v_limite FROM public.solicitudes_administrativas WHERE id_solicitud=s;
   IF v_limite-v_inicio IS DISTINCT FROM interval '12 hours' THEN RAISE EXCEPTION 'FALLO: plazo distinto de 12 horas.'; END IF;
   IF privado.gobernanza_decidir_vencimiento(s) IS DISTINCT FROM 'pendiente' THEN RAISE EXCEPTION 'FALLO: decisión anticipada.'; END IF;
@@ -107,11 +175,99 @@ BEGIN
   UPDATE public.envios_gobernanza en SET estado='enviado',fecha_envio=clock_timestamp()
     FROM public.eventos_gobernanza ev WHERE ev.id_evento=en.id_evento AND ev.id_solicitud=s AND ev.tipo_evento='creada' AND en.canal IN ('correo','aplicacion');
   PERFORM privado.gobernanza_iniciar_plazo(s);
+  -- P08: Validar y simular inicio de votacion.
+  IF EXISTS (
+    SELECT 1 FROM public.solicitudes_administrativas
+    WHERE id_solicitud=s AND mecanismo='votacion'
+  ) THEN
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.solicitudes_administrativas
+      WHERE id_solicitud=s
+        AND fecha_inicio_plazo BETWEEN
+            clock_timestamp()+interval '4 minutes'
+            AND clock_timestamp()+interval '5 minutes'
+        AND fecha_limite-fecha_inicio_plazo=interval '24 hours'
+    ) THEN
+      RAISE EXCEPTION 'Tiempos de votacion incorrectos';
+    END IF;
+
+    -- Un elector no puede votar antes del inicio.
+    BEGIN
+      PERFORM privado.gobernanza_votar(
+        (SELECT id_usuario
+         FROM public.electores_administrativos
+         WHERE id_solicitud=s
+         ORDER BY id_usuario LIMIT 1),
+        s,'a_favor'
+      );
+
+      RAISE EXCEPTION 'Permitio votar antes del inicio';
+
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE '%no ha iniciado%' THEN
+        RAISE;
+      END IF;
+    END;
+
+    -- Simular seis minutos transcurridos.
+    UPDATE public.solicitudes_administrativas
+    SET fecha_creacion=least(
+          fecha_creacion,
+          fecha_inicio_plazo-interval '6 minutes'
+        ),
+        fecha_inicio_plazo=fecha_inicio_plazo-interval '6 minutes',
+        fecha_limite=fecha_limite-interval '6 minutes'
+    WHERE id_solicitud=s;
+
+    RAISE NOTICE 'Inicio de 5 minutos y duracion de 24 horas: OK';
+
+  END IF;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   -- Simula avance del reloj solo en esta fila de prueba.
   v_inicio:=clock_timestamp()-interval '13 hours';
   UPDATE public.solicitudes_administrativas SET fecha_creacion=v_inicio-interval '1 hour',
     fecha_inicio_plazo=v_inicio, fecha_limite=v_inicio+interval '12 hours'
     WHERE id_solicitud=s;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   IF privado.gobernanza_decidir_vencimiento(s) IS DISTINCT FROM 'aprobada' THEN RAISE EXCEPTION 'FALLO: decisión al vencer.'; END IF;
   IF privado.gobernanza_decidir_vencimiento(s) IS DISTINCT FROM 'aprobada' THEN RAISE EXCEPTION 'FALLO: decisión repetida.'; END IF;
   IF NOT (3::smallint=ANY(privado.gobernanza_roles(a))) THEN RAISE EXCEPTION 'FALLO: la decisión ejecutó el retiro prematuramente.'; END IF;
@@ -128,6 +284,74 @@ BEGIN
   UPDATE public.envios_gobernanza en SET estado='enviado',fecha_envio=clock_timestamp()
     FROM public.eventos_gobernanza ev WHERE ev.id_evento=en.id_evento AND ev.id_solicitud=s AND ev.tipo_evento='creada' AND en.canal IN ('correo','aplicacion');
   IF privado.gobernanza_iniciar_plazo(s) IS DISTINCT FROM true THEN RAISE EXCEPTION 'FALLO: votación no abierta.'; END IF;
+  -- P08: Validar y simular inicio de votacion.
+  IF EXISTS (
+    SELECT 1 FROM public.solicitudes_administrativas
+    WHERE id_solicitud=s AND mecanismo='votacion'
+  ) THEN
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.solicitudes_administrativas
+      WHERE id_solicitud=s
+        AND fecha_inicio_plazo BETWEEN
+            clock_timestamp()+interval '4 minutes'
+            AND clock_timestamp()+interval '5 minutes'
+        AND fecha_limite-fecha_inicio_plazo=interval '24 hours'
+    ) THEN
+      RAISE EXCEPTION 'Tiempos de votacion incorrectos';
+    END IF;
+
+    -- Un elector no puede votar antes del inicio.
+    BEGIN
+      PERFORM privado.gobernanza_votar(
+        (SELECT id_usuario
+         FROM public.electores_administrativos
+         WHERE id_solicitud=s
+         ORDER BY id_usuario LIMIT 1),
+        s,'a_favor'
+      );
+
+      RAISE EXCEPTION 'Permitio votar antes del inicio';
+
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE '%no ha iniciado%' THEN
+        RAISE;
+      END IF;
+    END;
+
+    -- Simular seis minutos transcurridos.
+    UPDATE public.solicitudes_administrativas
+    SET fecha_creacion=least(
+          fecha_creacion,
+          fecha_inicio_plazo-interval '6 minutes'
+        ),
+        fecha_inicio_plazo=fecha_inicio_plazo-interval '6 minutes',
+        fecha_limite=fecha_limite-interval '6 minutes'
+    WHERE id_solicitud=s;
+
+    RAISE NOTICE 'Inicio de 5 minutos y duracion de 24 horas: OK';
+
+  END IF;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   BEGIN
     PERFORM privado.gobernanza_votar(e,s,'a_favor');
     RAISE EXCEPTION 'FALLO: el afectado pudo votar.';
@@ -153,6 +377,74 @@ BEGIN
   UPDATE public.envios_gobernanza en SET estado='enviado',fecha_envio=clock_timestamp()
     FROM public.eventos_gobernanza ev WHERE ev.id_evento=en.id_evento AND ev.id_solicitud=s AND ev.tipo_evento='creada' AND en.canal IN ('correo','aplicacion');
   PERFORM privado.gobernanza_iniciar_plazo(s);
+  -- P08: Validar y simular inicio de votacion.
+  IF EXISTS (
+    SELECT 1 FROM public.solicitudes_administrativas
+    WHERE id_solicitud=s AND mecanismo='votacion'
+  ) THEN
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.solicitudes_administrativas
+      WHERE id_solicitud=s
+        AND fecha_inicio_plazo BETWEEN
+            clock_timestamp()+interval '4 minutes'
+            AND clock_timestamp()+interval '5 minutes'
+        AND fecha_limite-fecha_inicio_plazo=interval '24 hours'
+    ) THEN
+      RAISE EXCEPTION 'Tiempos de votacion incorrectos';
+    END IF;
+
+    -- Un elector no puede votar antes del inicio.
+    BEGIN
+      PERFORM privado.gobernanza_votar(
+        (SELECT id_usuario
+         FROM public.electores_administrativos
+         WHERE id_solicitud=s
+         ORDER BY id_usuario LIMIT 1),
+        s,'a_favor'
+      );
+
+      RAISE EXCEPTION 'Permitio votar antes del inicio';
+
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE '%no ha iniciado%' THEN
+        RAISE;
+      END IF;
+    END;
+
+    -- Simular seis minutos transcurridos.
+    UPDATE public.solicitudes_administrativas
+    SET fecha_creacion=least(
+          fecha_creacion,
+          fecha_inicio_plazo-interval '6 minutes'
+        ),
+        fecha_inicio_plazo=fecha_inicio_plazo-interval '6 minutes',
+        fecha_limite=fecha_limite-interval '6 minutes'
+    WHERE id_solicitud=s;
+
+    RAISE NOTICE 'Inicio de 5 minutos y duracion de 24 horas: OK';
+
+  END IF;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   IF privado.gobernanza_votar(a,s,'en_contra') IS DISTINCT FROM 'pendiente' THEN RAISE EXCEPTION 'FALLO: rechazo prematuro.'; END IF;
   IF privado.gobernanza_votar(b,s,'en_contra') IS DISTINCT FROM 'rechazada' THEN RAISE EXCEPTION 'FALLO: rechazo por umbral inalcanzable.'; END IF;
   IF 3::smallint=ANY(privado.gobernanza_roles(candidato)) THEN RAISE EXCEPTION 'FALLO: candidato recibió privilegios.'; END IF;
@@ -162,9 +454,97 @@ BEGIN
   UPDATE public.envios_gobernanza en SET estado='enviado',fecha_envio=clock_timestamp()
     FROM public.eventos_gobernanza ev WHERE ev.id_evento=en.id_evento AND ev.id_solicitud=s AND ev.tipo_evento='creada' AND en.canal IN ('correo','aplicacion');
   PERFORM privado.gobernanza_iniciar_plazo(s);
+  -- P08: Validar y simular inicio de votacion.
+  IF EXISTS (
+    SELECT 1 FROM public.solicitudes_administrativas
+    WHERE id_solicitud=s AND mecanismo='votacion'
+  ) THEN
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.solicitudes_administrativas
+      WHERE id_solicitud=s
+        AND fecha_inicio_plazo BETWEEN
+            clock_timestamp()+interval '4 minutes'
+            AND clock_timestamp()+interval '5 minutes'
+        AND fecha_limite-fecha_inicio_plazo=interval '24 hours'
+    ) THEN
+      RAISE EXCEPTION 'Tiempos de votacion incorrectos';
+    END IF;
+
+    -- Un elector no puede votar antes del inicio.
+    BEGIN
+      PERFORM privado.gobernanza_votar(
+        (SELECT id_usuario
+         FROM public.electores_administrativos
+         WHERE id_solicitud=s
+         ORDER BY id_usuario LIMIT 1),
+        s,'a_favor'
+      );
+
+      RAISE EXCEPTION 'Permitio votar antes del inicio';
+
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF SQLERRM NOT LIKE '%no ha iniciado%' THEN
+        RAISE;
+      END IF;
+    END;
+
+    -- Simular seis minutos transcurridos.
+    UPDATE public.solicitudes_administrativas
+    SET fecha_creacion=least(
+          fecha_creacion,
+          fecha_inicio_plazo-interval '6 minutes'
+        ),
+        fecha_inicio_plazo=fecha_inicio_plazo-interval '6 minutes',
+        fecha_limite=fecha_limite-interval '6 minutes'
+    WHERE id_solicitud=s;
+
+    RAISE NOTICE 'Inicio de 5 minutos y duracion de 24 horas: OK';
+
+  END IF;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   v_inicio:=clock_timestamp()-interval '25 hours';
   UPDATE public.solicitudes_administrativas SET fecha_creacion=v_inicio-interval '1 hour',fecha_inicio_plazo=v_inicio,
     fecha_limite=v_inicio+interval '24 hours' WHERE id_solicitud=s;
+  -- P08: Simular entrega de avisos antes del inicio.
+  UPDATE public.envios_gobernanza en
+  SET estado='enviado',
+      fecha_envio=least(
+        clock_timestamp(),
+        sol.fecha_inicio_plazo-interval '1 second'
+      )
+  FROM public.eventos_gobernanza ev
+  JOIN public.solicitudes_administrativas sol
+    ON sol.id_solicitud=ev.id_solicitud
+  WHERE en.id_evento=ev.id_evento
+    AND ev.id_solicitud=s
+    AND ev.tipo_evento='plazo_iniciado'
+    AND en.canal IN ('correo','aplicacion');
+
+  IF privado.gobernanza_aviso_plazo_confirmado(s)
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Avisos de plazo no confirmados';
+  END IF;
+
   IF privado.gobernanza_decidir_vencimiento(s) IS DISTINCT FROM 'expirada' THEN RAISE EXCEPTION 'FALLO: expiración.'; END IF;
   IF 3::smallint=ANY(privado.gobernanza_roles(candidato)) THEN RAISE EXCEPTION 'FALLO: candidato recibió privilegios.'; END IF;
   RAISE NOTICE 'OK 10: expiración sin umbral, sin asignación administrativa.';

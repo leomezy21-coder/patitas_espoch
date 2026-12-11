@@ -17,6 +17,17 @@ BEGIN
     (g,'roles-prueba-'||g::text||'@espoch.edu.ec'),
     (p,'roles-prueba-'||p::text||'@espoch.edu.ec'),
     (i,'roles-prueba-'||i::text||'@espoch.edu.ec');
+  -- Asignar roles antes de seleccionarlos.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (a,3,a,true),
+    (b,3,a,true),
+    (p,2,a,true),
+    (i,3,a,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
+
   UPDATE public.perfiles_usuario SET id_rol=3 WHERE id_usuario IN (a,b);
   UPDATE public.perfiles_usuario SET id_rol=2 WHERE id_usuario=p;
   UPDATE public.perfiles_usuario SET activo=false,id_rol=3 WHERE id_usuario=i;
@@ -56,7 +67,7 @@ BEGIN
   IF jsonb_array_length(datos)<>1 THEN RAISE EXCEPTION 'Busqueda incorrecta'; END IF;
   fila:=datos->0;
   IF fila->>'correo'<>('roles-prueba-'||g::text||'@espoch.edu.ec') OR
-     fila->>'rol'<>'usuario_general' OR (SELECT count(*) FROM jsonb_object_keys(fila))<>6 THEN
+     fila->>'rol'<>'usuario_general' OR (SELECT count(*) FROM jsonb_object_keys(fila))<>7 THEN
     RAISE EXCEPTION 'Contrato expone datos incorrectos';
   END IF;
   IF jsonb_array_length(public.listar_usuarios_administracion('%',25,0))<>0 THEN RAISE EXCEPTION 'Busqueda interpreta comodines'; END IF;
@@ -70,7 +81,7 @@ BEGIN
     RAISE EXCEPTION 'Permitio cambiar rol propio';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   BEGIN
-    PERFORM public.asignar_rol_usuario(i,1::smallint,3::smallint);
+    PERFORM public.asignar_rol_usuario(i,2::smallint,1::smallint);
     RAISE EXCEPTION 'Permitio modificar cuenta inactiva';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   BEGIN
@@ -82,20 +93,68 @@ BEGIN
     RAISE EXCEPTION 'Permitio rol inventado';
   EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   BEGIN
-    PERFORM public.asignar_rol_usuario(g,2::smallint,3::smallint);
+    PERFORM public.asignar_rol_usuario(g,2::smallint,2::smallint);
     RAISE EXCEPTION 'No detecto rol obsoleto';
   EXCEPTION WHEN serialization_failure THEN NULL; END;
-  FOREACH r IN ARRAY ARRAY[2,3,1]::smallint[] LOOP
-    fila:=public.asignar_rol_usuario(g,r,coalesce((fila->>'id_rol')::smallint,1::smallint));
-    IF (fila->>'id_rol')::smallint<>r THEN RAISE EXCEPTION 'No asigno rol'; END IF;
-  END LOOP;
-  -- Revocacion: otro admin pierde permisos aun conservando el mismo JWT y la sesion.
-  PERFORM public.asignar_rol_usuario(b,1::smallint,3::smallint);
+  -- Asignacion de personal sin cambiar el rol seleccionado.
+  fila:=public.asignar_rol_usuario(g,2::smallint,1::smallint);
+
+  IF (fila->>'id_rol')::smallint IS DISTINCT FROM 1
+     OR jsonb_array_length(fila->'roles_asignados') IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Asignacion multirrol incorrecta';
+  END IF;
+
+  -- Nombramiento administrativo directo prohibido.
+  BEGIN
+    PERFORM public.asignar_rol_usuario(g,3::smallint,1::smallint);
+    RAISE EXCEPTION 'Permitio nombramiento sin gobernanza';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+
+  -- Destitucion administrativa directa prohibida.
+  BEGIN
+    PERFORM public.asignar_rol_usuario(b,1::smallint,3::smallint);
+    RAISE EXCEPTION 'Permitio destitucion sin gobernanza';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+
+  -- El usuario selecciona el rol personal autorizado.
+  PERFORM set_config('request.jwt.claim.sub',g::text,true);
+  fila:=public.seleccionar_rol_activo(2::smallint);
+
+  IF (fila->>'id_rol')::smallint IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'No pudo seleccionar el rol asignado';
+  END IF;
+
+  -- El administrador retira el rol personal autorizado.
+  PERFORM set_config('request.jwt.claim.sub',a::text,true);
+  fila:=public.asignar_rol_usuario(g,1::smallint,2::smallint);
+
+  IF (fila->>'id_rol')::smallint IS DISTINCT FROM 1
+     OR jsonb_array_length(fila->'roles_asignados') IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'Retiro de rol incorrecto';
+  END IF;
+
+  -- El usuario no puede seleccionar un rol retirado.
+  PERFORM set_config('request.jwt.claim.sub',g::text,true);
+  BEGIN
+    PERFORM public.seleccionar_rol_activo(2::smallint);
+    RAISE EXCEPTION 'Permitio seleccionar un rol retirado';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Un administrador con rol general seleccionado
+  -- no puede gestionar roles hasta seleccionar el administrativo.
   PERFORM set_config('request.jwt.claim.sub',b::text,true);
+  PERFORM public.seleccionar_rol_activo(1::smallint);
+
   BEGIN
     PERFORM public.asignar_rol_usuario(g,2::smallint,1::smallint);
-    RAISE EXCEPTION 'Un administrador degradado conservo permiso';
-  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    RAISE EXCEPTION 'Permitio gestionar roles desde el rol general';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  RAISE NOTICE 'Roles, multirrol y restricciones de gobernanza: OK';
 END $$;
 RESET ROLE;
 SELECT 'Pruebas de roles aprobadas; se revierten todos los datos de prueba.' AS resultado;

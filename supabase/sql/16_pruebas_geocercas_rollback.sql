@@ -42,6 +42,14 @@ BEGIN
  IF c.dentro IS DISTINCT FROM true OR c.id_sector IS NOT NULL THEN RAISE EXCEPTION 'Hueco Tunshi no conservado'; END IF;
  INSERT INTO auth.users(id,email) VALUES(admin_id,'rf11-'||admin_id||'@espoch.edu.ec'),
  (general_id,'rf11-'||general_id||'@espoch.edu.ec'),(personal_id,'rf11-'||personal_id||'@espoch.edu.ec');
+ -- Asignar roles antes de seleccionarlos.
+ INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
+ VALUES
+   (admin_id, 3, admin_id, true),
+   (personal_id, 2, admin_id, true)
+ ON CONFLICT (id_usuario, id_rol)
+ DO UPDATE SET activo = true;
+
  UPDATE public.perfiles_usuario SET id_rol=3 WHERE id_usuario=admin_id;
  UPDATE public.perfiles_usuario SET id_rol=2 WHERE id_usuario=personal_id;
  INSERT INTO public.animales(id_animal,identificador,nombre,especie,caracteristicas_fisicas,registrado_por)

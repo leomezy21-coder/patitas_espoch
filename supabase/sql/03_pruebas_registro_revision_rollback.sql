@@ -3,12 +3,21 @@
 -- No usa los correos de companeros ni cambia sus roles. Termina con ROLLBACK.
 -- No envia correos ni sube fotos: la URL de la foto es una referencia de prueba.
 BEGIN;
+SET LOCAL TIME ZONE 'America/Guayaquil';
 DO $$ DECLARE g uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); an uuid:=gen_random_uuid(); BEGIN
   PERFORM set_config('patitas_test.general',g::text,true);
   PERFORM set_config('patitas_test.personal',p::text,true);
   PERFORM set_config('patitas_test.admin',a::text,true);
   PERFORM set_config('patitas_test.animal',an::text,true);
   INSERT INTO auth.users(id,email) VALUES(g,g::text||'@espoch.edu.ec'),(p,p::text||'@espoch.edu.ec'),(a,a::text||'@espoch.edu.ec');
+  -- Asignar roles antes de seleccionarlos.
+  INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
+  VALUES
+    (p, 2, a, true),
+    (a, 3, a, true)
+  ON CONFLICT (id_usuario, id_rol)
+  DO UPDATE SET activo = true;
+
   UPDATE public.perfiles_usuario SET id_rol=2 WHERE id_usuario=p;
   UPDATE public.perfiles_usuario SET id_rol=3 WHERE id_usuario=a;
   PERFORM public.registrar_animal_con_foto(g,an,'Prueba transaccional','Gato','','Hembra','',

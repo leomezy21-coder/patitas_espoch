@@ -33,15 +33,20 @@ BEGIN
     (u_inactivo, 'r04-prueba-' || u_inactivo::text || '@espoch.edu.ec');
 
   -- Preparacion explicita de los perfiles temporales, sus roles y estado activo/inactivo.
-  INSERT INTO public.perfiles_usuario (id_usuario, id_rol, activo) VALUES
-    (u_admin, 3, true),
-    (u_personal, 2, true),
-    (u_general, 1, true),
-    (u_otro_general, 1, true),
-    (u_inactivo, 3, false)
-  ON CONFLICT (id_usuario) DO UPDATE
-    SET id_rol = EXCLUDED.id_rol,
-        activo = EXCLUDED.activo;
+  -- P08: Asignar roles antes de seleccionarlos.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (u_admin,3,u_admin,true),
+    (u_personal,2,u_admin,true),
+    (u_inactivo,3,u_admin,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
+
+  UPDATE public.perfiles_usuario SET id_rol=3, activo=true WHERE id_usuario=u_admin;
+  UPDATE public.perfiles_usuario SET id_rol=2, activo=true WHERE id_usuario=u_personal;
+  UPDATE public.perfiles_usuario SET id_rol=1, activo=true WHERE id_usuario IN (u_general,u_otro_general);
+  UPDATE public.perfiles_usuario SET id_rol=3, activo=false WHERE id_usuario=u_inactivo;
 
   -- Verifica privilegios base sobre la RPC y la tabla de bitacora.
   IF has_function_privilege('anon', 'public.archivar_ficha_animal(uuid)', 'EXECUTE') THEN

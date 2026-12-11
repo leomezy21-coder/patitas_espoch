@@ -48,10 +48,19 @@ BEGIN
   -- con trigger, ON CONFLICT evita duplicados; sin trigger, crea perfiles.
   INSERT INTO public.perfiles_usuario (id_usuario, id_rol, activo) VALUES
     (u_general, 1, true),
-    (u_personal, 2, true),
-    (u_admin, 3, true),
+    (u_personal, 1, true),
+    (u_admin, 1, true),
     (u_inactivo, 1, false)
   ON CONFLICT (id_usuario) DO NOTHING;
+
+  -- P08: Preparar roles asignados.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (u_personal,2,u_admin,true),
+    (u_admin,3,u_admin,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
 
   UPDATE public.perfiles_usuario SET id_rol = 1, activo = true  WHERE id_usuario = u_general;
   UPDATE public.perfiles_usuario SET id_rol = 2, activo = true  WHERE id_usuario = u_personal;
@@ -167,8 +176,11 @@ BEGIN
   END IF;
 
   -- Reclamo atomico para despacho FCM: la primera llamada reclama las pendientes, la segunda recibe []
-  v_reclamo_1 := privado.reclamar_notificaciones_fcm_pendientes(v_inc);
-  v_reclamo_2 := privado.reclamar_notificaciones_fcm_pendientes(v_inc);
+  -- P08: Utilizar la RPC V2 con el rol real del servidor.
+  SET LOCAL ROLE service_role;
+  v_reclamo_1 := public.reclamar_notificaciones_fcm_v2(v_inc);
+  v_reclamo_2 := public.reclamar_notificaciones_fcm_v2(v_inc);
+  RESET ROLE;
   IF jsonb_array_length(v_reclamo_1) < 2 OR jsonb_array_length(v_reclamo_2) <> 0 THEN
     RAISE EXCEPTION 'El reclamo atomico de notificaciones pendientes no evito duplicados.';
   END IF;
@@ -201,85 +213,198 @@ BEGIN
   END IF;
 END $$;
 
--- 5. Nueva cola: elegibilidad, reintentos por notificacion y agotamiento.
+-- 5. P08: Reintentos y recuperacion FCM V2.
 DO $$
 DECLARE
-  v_inc uuid := current_setting('patitas_test_fcm.inc')::uuid;
-  v_usuario uuid := current_setting('patitas_test_fcm.general')::uuid;
-  v_reclamadas jsonb;
-  v_intento integer;
+    v_inc uuid := current_setting('patitas_test_fcm.inc')::uuid;
+    v_usuario uuid := current_setting('patitas_test_fcm.general')::uuid;
+    v_notificacion uuid;
+    v_reclamadas jsonb;
+    v_reclamo uuid;
+    v_intento integer;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM public.listar_incidencias_fcm_elegibles(3,3,300) q
-    WHERE q.id_incidencia = v_inc
-  ) THEN
-    RAISE EXCEPTION 'SQL24 no lista una incidencia con avisos pendientes.';
-  END IF;
+    SELECT id_notificacion INTO STRICT v_notificacion
+    FROM public.notificaciones
+    WHERE id_incidencia=v_inc
+      AND id_usuario=v_usuario;
 
-  FOR v_intento IN 1..3 LOOP
-    v_reclamadas := privado.reclamar_notificaciones_fcm_pendientes(v_inc,3,300);
     IF NOT EXISTS (
-      SELECT 1 FROM jsonb_array_elements(v_reclamadas) e
-      WHERE (e ->> 'id_usuario') = v_usuario::text
+        SELECT 1
+        FROM public.listar_incidencias_fcm_elegibles(10,3,600) q
+        WHERE q.id_incidencia=v_inc
     ) THEN
-      RAISE EXCEPTION 'El intento % no reclamo el aviso esperado.', v_intento;
+        RAISE EXCEPTION 'Incidencia pendiente no elegible';
     END IF;
 
-    UPDATE public.notificaciones
-       SET estado_envio = 'error'
-     WHERE id_incidencia = v_inc AND id_usuario = v_usuario;
-  END LOOP;
+    -- Rechazar configuraciones antiguas.
+    BEGIN
+        PERFORM public.listar_incidencias_fcm_elegibles(3,3,300);
+        RAISE EXCEPTION 'Permitio configuracion obsoleta';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
 
-  IF (
-    SELECT count(*) FROM public.sincronizaciones_incidencias s
-    WHERE s.id_incidencia = v_inc AND s.servicio='fcm'
-      AND s.estado='reclamado'
-      AND s.datos_enviados ->> 'id_notificacion' = (
-        SELECT n.id_notificacion::text FROM public.notificaciones n
-        WHERE n.id_incidencia=v_inc AND n.id_usuario=v_usuario LIMIT 1
-      )
-  ) <> 3 THEN
-    RAISE EXCEPTION 'No se registraron exactamente 3 reclamaciones del mismo aviso.';
-  END IF;
+    -- Simular tres intentos mediante la RPC protegida.
+    FOR v_intento IN 1..3 LOOP
 
-  -- Una llamada a la cola marca 'error_final' y no vuelve a elegir ese aviso.
-  PERFORM public.listar_incidencias_fcm_elegibles(3,3,300);
-  IF NOT EXISTS (
-    SELECT 1 FROM public.notificaciones
-    WHERE id_incidencia=v_inc AND id_usuario=v_usuario AND estado_envio='error_final'
-  ) THEN
-    RAISE EXCEPTION 'La cola no cerro el aviso con reintentos agotados.';
-  END IF;
+        SET LOCAL ROLE service_role;
 
-  -- Otro aviso quedó en 'procesando' en SQL23; simulamos caída del proceso,
-  -- hacemos vencer su lease y verificamos que la cola vuelve a elegirlo.
-  UPDATE public.sincronizaciones_incidencias s
-     SET fecha_envio = clock_timestamp() - interval '10 minutes'
-   WHERE s.id_incidencia=v_inc AND s.servicio='fcm'
-     AND s.estado='reclamado'
-     AND s.datos_enviados ->> 'id_notificacion' IN (
-       SELECT n.id_notificacion::text FROM public.notificaciones n
-       WHERE n.id_incidencia=v_inc AND n.estado_envio='procesando'
-     );
-  IF NOT EXISTS (
-    SELECT 1 FROM public.listar_incidencias_fcm_elegibles(3,3,300) q
-    WHERE q.id_incidencia = v_inc
-  ) THEN
-    RAISE EXCEPTION 'La cola no recupero un aviso procesando con lease vencido.';
-  END IF;
+        v_reclamadas :=
+            public.reclamar_notificaciones_fcm_v2(v_inc);
+
+        SELECT (x->>'id_reclamo')::uuid
+        INTO v_reclamo
+        FROM jsonb_array_elements(v_reclamadas) x
+        WHERE x->>'id_notificacion'=v_notificacion::text
+          AND (x->>'intento')::integer=v_intento;
+
+        IF v_reclamo IS NULL THEN
+            RAISE EXCEPTION 'No se genero intento %',v_intento;
+        END IF;
+
+        IF public.finalizar_notificacion_fcm(
+            v_notificacion,v_reclamo,'error'
+        ) IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'No se pudo finalizar el intento';
+        END IF;
+
+        RESET ROLE;
+
+        RAISE NOTICE 'Intento FCM %: OK',v_intento;
+    END LOOP;
+
+    -- Recuperacion independiente: cerrar intentos agotados.
+    PERFORM privado.recuperar_reclamaciones_fcm();
+
+    IF NOT EXISTS (
+        SELECT 1 FROM public.notificaciones
+        WHERE id_notificacion=v_notificacion
+          AND estado_envio='error_final'
+    ) THEN
+        RAISE EXCEPTION 'No se cerro el aviso agotado';
+    END IF;
+
+    IF (
+        SELECT count(*)
+        FROM public.sincronizaciones_incidencias
+        WHERE id_incidencia=v_inc
+          AND servicio='fcm'
+          AND estado='reclamado'
+          AND datos_enviados->>'id_notificacion'=v_notificacion::text
+    ) <> 3 THEN
+        RAISE EXCEPTION 'Cantidad de intentos incorrecta';
+    END IF;
+
+    -- No permitir un cuarto intento.
+    SET LOCAL ROLE service_role;
+
+    v_reclamadas :=
+        public.reclamar_notificaciones_fcm_v2(v_inc);
+
+    IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v_reclamadas) x
+        WHERE x->>'id_notificacion'=v_notificacion::text
+    ) THEN
+        RAISE EXCEPTION 'Permitio cuarto intento';
+    END IF;
+
+    RESET ROLE;
+
+    RAISE NOTICE 'Limite de tres intentos: OK';
+
+    -- Simular una reclamacion abandonada hace 11 minutos.
+    SELECT id_notificacion INTO STRICT v_notificacion
+    FROM public.notificaciones
+    WHERE id_incidencia=v_inc
+      AND id_usuario=current_setting('patitas_test_fcm.personal')::uuid
+      AND estado_envio='procesando';
+
+    SELECT id_sincronizacion INTO STRICT v_reclamo
+    FROM public.sincronizaciones_incidencias
+    WHERE id_incidencia=v_inc
+      AND servicio='fcm'
+      AND estado='reclamado'
+      AND datos_enviados->>'id_notificacion'=v_notificacion::text;
+
+    UPDATE public.sincronizaciones_incidencias
+    SET fecha_envio=clock_timestamp()-interval '11 minutes'
+    WHERE id_sincronizacion=v_reclamo;
+
+    PERFORM privado.recuperar_reclamaciones_fcm();
+
+    IF NOT EXISTS (
+        SELECT 1 FROM public.notificaciones
+        WHERE id_notificacion=v_notificacion
+          AND estado_envio='error'
+    ) THEN
+        RAISE EXCEPTION 'No recupero la reclamacion vencida';
+    END IF;
+
+    SET LOCAL ROLE service_role;
+
+    IF public.finalizar_notificacion_fcm(
+        v_notificacion,v_reclamo,'enviado'
+    ) IS DISTINCT FROM false THEN
+        RAISE EXCEPTION 'Permitio finalizacion tardia';
+    END IF;
+
+    v_reclamadas :=
+        public.reclamar_notificaciones_fcm_v2(v_inc);
+
+    IF NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v_reclamadas) x
+        WHERE x->>'id_notificacion'=v_notificacion::text
+          AND (x->>'intento')::integer=2
+          AND (x->>'id_reclamo')::uuid<>v_reclamo
+    ) THEN
+        RAISE EXCEPTION 'No genero una nueva reclamacion';
+    END IF;
+
+    RESET ROLE;
+
+    RAISE NOTICE 'Recuperacion y rechazo de finalizacion tardia: OK';
 END $$;
 
--- Comprobacion de privilegios de la nueva RPC.
+-- 6. Verificar permisos de los mecanismos FCM.
 DO $$
 BEGIN
- IF has_function_privilege('authenticated',
-     'public.listar_incidencias_fcm_elegibles(integer,integer,integer)', 'EXECUTE')
-    OR has_function_privilege('anon',
-     'public.listar_incidencias_fcm_elegibles(integer,integer,integer)', 'EXECUTE')
-    OR NOT has_function_privilege('service_role',
-     'public.listar_incidencias_fcm_elegibles(integer,integer,integer)', 'EXECUTE') THEN
-  RAISE EXCEPTION 'Los permisos de la cola no son seguros.';
- END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM unnest(ARRAY[
+            'public.reclamar_notificaciones_fcm_pendientes(uuid,integer,integer)',
+            'privado.reclamar_notificaciones_fcm_pendientes(uuid,integer,integer)'
+        ]) AS funcion
+        CROSS JOIN unnest(ARRAY[
+            'anon','authenticated','service_role'
+        ]) AS rol
+        WHERE has_function_privilege(rol,funcion,'EXECUTE')
+    ) THEN
+        RAISE EXCEPTION 'Mecanismo antiguo disponible';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM unnest(ARRAY[
+            'public.reclamar_notificaciones_fcm_v2(uuid)',
+            'public.finalizar_notificacion_fcm(uuid,uuid,text)',
+            'public.reclamo_fcm_vigente(uuid,uuid,uuid)',
+            'public.listar_incidencias_fcm_elegibles(integer,integer,integer)'
+        ]) AS funcion
+        WHERE has_function_privilege('anon',funcion,'EXECUTE')
+           OR has_function_privilege('authenticated',funcion,'EXECUTE')
+           OR NOT has_function_privilege('service_role',funcion,'EXECUTE')
+    ) THEN
+        RAISE EXCEPTION 'Permisos FCM V2 incorrectos';
+    END IF;
+
+    IF has_column_privilege(
+        'service_role','public.notificaciones','estado_envio','UPDATE'
+    ) THEN
+        RAISE EXCEPTION 'Escritura directa FCM disponible';
+    END IF;
+
+    RAISE NOTICE 'Seguridad FCM V2: OK';
 END $$;
+
+SELECT 'Pruebas FCM V2 aprobadas; se revierten los datos temporales.' AS resultado;
 
 ROLLBACK;

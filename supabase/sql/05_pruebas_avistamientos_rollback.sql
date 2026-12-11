@@ -28,6 +28,14 @@ BEGIN
     (p, p::text || '@espoch.edu.ec'),
     (a, a::text || '@espoch.edu.ec');
 
+  -- Asignar roles antes de seleccionarlos.
+  INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
+  VALUES
+    (p, 2, a, true),
+    (a, 3, a, true)
+  ON CONFLICT (id_usuario, id_rol)
+  DO UPDATE SET activo = true;
+
   UPDATE public.perfiles_usuario SET id_rol = 2 WHERE id_usuario = p;
   UPDATE public.perfiles_usuario SET id_rol = 3 WHERE id_usuario = a;
 
@@ -51,10 +59,25 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.fotografias WHERE id_avistamiento = av) THEN
     RAISE EXCEPTION 'No se conserva correctamente el reporte anterior al efecto externo.';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.avistamientos WHERE id_avistamiento = av
-      AND (dentro_campus IS NOT NULL OR fuera_zona_habitual IS NOT NULL)) THEN
-    RAISE EXCEPTION 'Se invento una validacion espacial.';
+  -- Verificar la clasificacion espacial incorporada en RF11.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.avistamientos v
+    CROSS JOIN LATERAL privado.clasificar_geocercas_rf11(
+      extensions.ST_SetSRID(
+        extensions.ST_MakePoint(-78.67990, -1.65440), 4326
+      )
+    ) c
+    WHERE v.id_avistamiento = av
+      AND c.dentro IS NOT NULL
+      AND v.dentro_campus IS NOT DISTINCT FROM c.dentro
+      AND v.fuera_zona_habitual IS NULL
+      AND v.id_zona_habitual_referencia IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Clasificacion espacial incorrecta.';
   END IF;
+
+  RAISE NOTICE 'Validacion espacial RF11: OK';
   BEGIN
     PERFORM public.preparar_avistamiento(g, av, an, 0.0, -78.67990, 8.5, ts, 'Cambio de contenido');
     RAISE EXCEPTION 'Permitio cambiar el contenido de un UUID existente.';

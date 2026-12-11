@@ -10,7 +10,7 @@ BEGIN
  FOREACH u IN ARRAY ARRAY[a,b,c] LOOP
    INSERT INTO auth.users(id,email) VALUES(u,'gov-plazo-'||u::text||'@espoch.edu.ec');
  END LOOP;
- INSERT INTO public.usuario_roles(id_usuario,id_rol,activo) VALUES(a,3,true),(b,3,true),(b,2,true);
+ INSERT INTO public.usuario_roles(id_usuario,id_rol,activo) VALUES(a,3,true),(a,2,true),(b,3,true),(b,2,true);
  UPDATE public.perfiles_usuario SET id_rol=3 WHERE id_usuario IN(a,b);
  UPDATE public.perfiles_usuario SET id_rol=1 WHERE id_rol=3 AND id_usuario NOT IN(a,b);
  UPDATE public.usuario_roles SET activo=false WHERE id_rol=3 AND activo AND id_usuario NOT IN(a,b);
@@ -51,7 +51,7 @@ BEGIN
  UPDATE public.solicitudes_administrativas SET fecha_creacion=t-interval '1 hour',fecha_inicio_plazo=t,fecha_limite=t+interval '12 hours' WHERE id_solicitud=s;
  UPDATE public.envios_gobernanza en SET estado='enviado',fecha_envio=t-interval '1 minute' FROM public.eventos_gobernanza e WHERE en.id_evento=e.id_evento AND e.id_solicitud=s AND e.tipo_evento='plazo_iniciado' AND en.canal IN ('aplicacion','correo');
  v:=public.procesar_plazos_gobernanza();
- IF v->>'estado'<>'ejecutada' OR privado.gobernanza_roles(a) IS DISTINCT FROM ARRAY[1]::smallint[] OR cardinality(privado.gobernanza_administradores())<>1 THEN RAISE EXCEPTION 'FALLO 6: ejecución.'; END IF;
+ IF v->>'estado'<>'ejecutada' OR privado.gobernanza_roles(a) IS DISTINCT FROM ARRAY[1,2]::smallint[] OR cardinality(privado.gobernanza_administradores())<>1 THEN RAISE EXCEPTION 'FALLO 6: ejecución.'; END IF;
  v:=public.procesar_plazos_gobernanza();
  IF v->>'estado'<>'sin_solicitudes' OR (SELECT count(*) FROM public.eventos_gobernanza WHERE id_solicitud=s AND tipo_evento='ejecutada')<>1 THEN RAISE EXCEPTION 'FALLO 6: idempotencia.'; END IF;
  RAISE NOTICE 'OK 6: vencimiento ejecutado una sola vez; último administrador protegido.';
@@ -76,7 +76,7 @@ BEGIN
  r:=privado.gobernanza_votar(b,s,'a_favor');
  IF r<>'aprobada' THEN RAISE EXCEPTION 'FALLO 8: segundo voto.'; END IF;
  v:=public.procesar_plazos_gobernanza();
- IF v->>'estado'<>'ejecutada' OR privado.gobernanza_roles(c) IS DISTINCT FROM ARRAY[1,3]::smallint[] THEN RAISE EXCEPTION 'FALLO 8: nombramiento.'; END IF;
+ IF v->>'estado'<>'ejecutada' OR privado.gobernanza_roles(c) IS DISTINCT FROM ARRAY[1,2,3]::smallint[] THEN RAISE EXCEPTION 'FALLO 8: nombramiento.'; END IF;
  RAISE NOTICE 'OK 8: votación válida ejecuta nombramiento colectivo.';
 END $$;
 ROLLBACK;

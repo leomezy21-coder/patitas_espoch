@@ -14,8 +14,10 @@ BEGIN;
 
 DO $$
 DECLARE
-    v_animal uuid :=
-        '1287ff72-a979-49fe-afc9-58b7a817f326';
+    v_animal uuid := gen_random_uuid();
+    u_general uuid := gen_random_uuid();
+    u_personal uuid := gen_random_uuid();
+    u_admin uuid := gen_random_uuid();
 
     v_usuario uuid;
     v_rol integer;
@@ -23,6 +25,52 @@ DECLARE
     v_total bigint;
 
 BEGIN
+
+    -- P08: Preparar cuentas y ficha exclusivamente temporales.
+    INSERT INTO auth.users(id,email) VALUES
+      (u_general,'p08-general-'||u_general::text||'@espoch.edu.ec'),
+      (u_personal,'p08-personal-'||u_personal::text||'@espoch.edu.ec'),
+      (u_admin,'p08-admin-'||u_admin::text||'@espoch.edu.ec');
+
+    INSERT INTO public.usuario_roles
+      (id_usuario,id_rol,asignado_por,activo)
+    VALUES
+      (u_personal,2,u_admin,true),
+      (u_admin,3,u_admin,true)
+    ON CONFLICT (id_usuario,id_rol)
+    DO UPDATE SET activo=true;
+
+    UPDATE public.perfiles_usuario
+    SET id_rol=1,activo=true WHERE id_usuario=u_general;
+
+    UPDATE public.perfiles_usuario
+    SET id_rol=2,activo=true WHERE id_usuario=u_personal;
+
+    UPDATE public.perfiles_usuario
+    SET id_rol=3,activo=true WHERE id_usuario=u_admin;
+
+    PERFORM public.registrar_animal_con_foto(
+      u_general,v_animal,'Canela P08 Restauracion',
+      'Perro','Mestizo','Hembra',
+      'Ficha temporal para prueba 65',
+      'https://res.cloudinary.com/prueba/image/upload/restauracion.png',
+      'patitas_espoch/animales/'||u_general::text||'/'||v_animal::text
+    );
+
+    PERFORM set_config('request.jwt.claim.sub',u_admin::text,true);
+
+    PERFORM set_config(
+      'request.jwt.claims',
+      jsonb_build_object(
+        'sub',u_admin,'role','authenticated'
+      )::text,true
+    );
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.archivar_ficha_animal(v_animal);
+
+    RESET ROLE;
 
     -- Verificar que la ficha de prueba sigue archivada.
     IF NOT EXISTS (
@@ -104,6 +152,7 @@ BEGIN
         INTO v_usuario
         FROM public.perfiles_usuario
         WHERE id_rol = v_rol
+        AND id_usuario = CASE v_rol WHEN 1 THEN u_general WHEN 2 THEN u_personal ELSE u_admin END
         AND activo IS TRUE
         ORDER BY id_usuario
         LIMIT 1;

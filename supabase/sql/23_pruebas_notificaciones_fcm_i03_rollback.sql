@@ -124,10 +124,19 @@ BEGIN
   -- con trigger, ON CONFLICT evita duplicados; sin trigger, crea perfiles.
   INSERT INTO public.perfiles_usuario (id_usuario, id_rol, activo) VALUES
     (u_general, 1, true),
-    (u_personal, 2, true),
-    (u_admin, 3, true),
+    (u_personal, 1, true),
+    (u_admin, 1, true),
     (u_inactivo, 1, false)
   ON CONFLICT (id_usuario) DO NOTHING;
+
+  -- P08: Preparar roles asignados.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (u_personal,2,u_admin,true),
+    (u_admin,3,u_admin,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
 
   UPDATE public.perfiles_usuario SET id_rol = 1, activo = true  WHERE id_usuario = u_general;
   UPDATE public.perfiles_usuario SET id_rol = 2, activo = true  WHERE id_usuario = u_personal;
@@ -243,8 +252,11 @@ BEGIN
   END IF;
 
   -- Reclamo atomico para despacho FCM: la primera llamada reclama las pendientes, la segunda recibe []
-  v_reclamo_1 := privado.reclamar_notificaciones_fcm_pendientes(v_inc);
-  v_reclamo_2 := privado.reclamar_notificaciones_fcm_pendientes(v_inc);
+  -- P08: Utilizar la RPC V2 con el rol real del servidor.
+  SET LOCAL ROLE service_role;
+  v_reclamo_1 := public.reclamar_notificaciones_fcm_v2(v_inc);
+  v_reclamo_2 := public.reclamar_notificaciones_fcm_v2(v_inc);
+  RESET ROLE;
   IF jsonb_array_length(v_reclamo_1) < 2 OR jsonb_array_length(v_reclamo_2) <> 0 THEN
     RAISE EXCEPTION 'El reclamo atomico de notificaciones pendientes no evito duplicados.';
   END IF;

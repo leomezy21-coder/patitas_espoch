@@ -1,5 +1,5 @@
 -- PATITAS. Pruebas SQL sin llamadas a Google ni Cloudinary.
--- Necesita al menos un reporte propio con foto y un perfil activo.
+-- Genera sus propios datos temporales.
 -- Todo dato de prueba queda dentro de BEGIN/ROLLBACK. Ejecutar completo.
 BEGIN;
 SET LOCAL statement_timeout='30s';
@@ -9,10 +9,37 @@ DECLARE v_base public.avistamientos%ROWTYPE; v_foto text; v_otro uuid:=gen_rando
   v_trabajo jsonb; v_coincidencia uuid; v_original public.avistamientos%ROWTYPE;
   v_actual public.avistamientos%ROWTYPE; v_datos jsonb;
 BEGIN
- SELECT a.* INTO v_base FROM public.avistamientos a JOIN public.perfiles_usuario p ON p.id_usuario=a.id_usuario
-   WHERE p.activo AND p.id_rol IN (1,2,3) AND a.id_animal IS NOT NULL
-     AND EXISTS(SELECT 1 FROM public.fotografias f WHERE f.id_avistamiento=a.id_avistamiento AND coalesce(f.url_fotografia,'')<>'') LIMIT 1;
- IF NOT FOUND THEN RAISE EXCEPTION 'Primero guarda un avistamiento con foto desde una cuenta activa.'; END IF;
+  -- Crear datos temporales independientes.
+  DECLARE
+    u uuid := gen_random_uuid();
+    an uuid := gen_random_uuid();
+    av uuid := gen_random_uuid();
+  BEGIN
+    INSERT INTO auth.users(id,email)
+    VALUES(u,'rf13-'||u::text||'@espoch.edu.ec');
+
+    PERFORM public.registrar_animal_con_foto(
+      u,an,'Animal temporal RF13','Perro','','Macho','',
+      'https://res.cloudinary.com/prueba/image/upload/ficha.png',
+      'patitas_espoch/animales/'||u::text||'/'||an::text
+    );
+
+    PERFORM public.preparar_avistamiento(
+      u,av,an,-1.65440,-78.67990,8.5,
+      now()-interval '2 minutes','Reporte temporal RF13'
+    );
+
+    PERFORM public.registrar_avistamiento_con_foto(
+      u,av,an,-1.65440,-78.67990,8.5,
+      now()-interval '2 minutes','Reporte temporal RF13',
+      'https://res.cloudinary.com/prueba/image/upload/avistamiento.png',
+      'patitas_espoch/avistamientos/'||u::text||'/'||av::text
+    );
+
+    SELECT * INTO STRICT v_base
+    FROM public.avistamientos
+    WHERE id_avistamiento=av;
+  END;
  SELECT url_fotografia INTO v_foto FROM public.fotografias WHERE id_avistamiento=v_base.id_avistamiento ORDER BY fecha_subida DESC LIMIT 1;
  INSERT INTO public.animales(id_animal,identificador,nombre,especie,activo,registrado_por)
    VALUES(v_candidato,'RF13-'||v_candidato::text,'Candidato ficticio RF13','Perro',true,v_base.id_usuario);

@@ -9,12 +9,70 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
+CREATE OR REPLACE FUNCTION pg_temp.simular_usuario(
+    p_usuario uuid,
+    p_rol text DEFAULT 'authenticated'
+)
+RETURNS void
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+
+    PERFORM set_config(
+        'request.jwt.claim.sub',
+        p_usuario::text,
+        true
+    );
+
+    PERFORM set_config(
+        'request.jwt.claim.role',
+        p_rol,
+        true
+    );
+
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', p_usuario,
+            'role', p_rol
+        )::text,
+        true
+    );
+
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION pg_temp.comprobar(
+    p_condicion boolean,
+    p_prueba text
+)
+RETURNS void
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+
+    IF p_condicion IS DISTINCT FROM true THEN
+
+        RAISE EXCEPTION
+            'PRUEBA FALLIDA: %',
+            p_prueba;
+
+    END IF;
+
+END;
+$function$;
+
 DO $prueba$
 
 DECLARE
 
-    v_animal uuid :=
-        '61588a39-46d8-46fa-83e0-a415fcd2d26d';
+    v_animal uuid := gen_random_uuid();
+    u_general uuid := gen_random_uuid();
+    u_personal uuid := gen_random_uuid();
+    u_candidato uuid := gen_random_uuid();
+    u_avistamiento uuid := gen_random_uuid();
+    u_incidencia uuid := gen_random_uuid();
+    v_trabajo jsonb;
 
     v_admin uuid;
     v_incidencia uuid;
@@ -28,33 +86,144 @@ DECLARE
 
 BEGIN
 
-    -- 1. Obtener administrador activo.
+    -- P08: Preparacion ficticia 76d.
 
-    SELECT id_usuario INTO v_admin
-    FROM public.perfiles_usuario
-    WHERE id_rol = 3
-      AND activo IS TRUE
-    LIMIT 1;
-
-    IF v_admin IS NULL THEN
-        RAISE EXCEPTION
-            'No existe un administrador activo.';
+    IF EXISTS (
+        SELECT 1 FROM public.solicitudes_administrativas
+        WHERE estado IN ('pendiente','aprobada')
+    ) THEN
+        RAISE EXCEPTION 'Existe una solicitud administrativa abierta';
     END IF;
 
-
-    -- 2. Obtener incidencia resuelta de Copito.
-
-    SELECT id_incidencia INTO v_incidencia
-    FROM public.incidencias
-    WHERE id_animal = v_animal
-      AND estado = 'resuelta'
-    LIMIT 1;
-
-    IF v_incidencia IS NULL THEN
-        RAISE EXCEPTION
-            'No existe una incidencia compatible.';
+    IF EXISTS (
+        SELECT 1 FROM public.registros_interoperabilidad
+        WHERE servicio='Gemini'
+        AND operacion='identificar_fotografia'
+        AND resultado='en_curso'
+    ) THEN
+        RAISE EXCEPTION 'Existe un analisis Gemini en curso';
     END IF;
 
+    v_admin := gen_random_uuid();
+
+    INSERT INTO auth.users(id,email) VALUES
+      (v_admin,'p08b-admin-'||v_admin::text||'@espoch.edu.ec'),
+      (u_general,'p08b-general-'||u_general::text||'@espoch.edu.ec'),
+      (u_personal,'p08b-personal-'||u_personal::text||'@espoch.edu.ec');
+
+    INSERT INTO public.usuario_roles
+      (id_usuario,id_rol,asignado_por,activo)
+    VALUES
+      (v_admin,3,v_admin,true),
+      (v_admin,2,v_admin,true),
+      (u_personal,2,v_admin,true)
+    ON CONFLICT (id_usuario,id_rol)
+    DO UPDATE SET activo=true;
+
+    UPDATE public.perfiles_usuario SET id_rol=3,activo=true
+    WHERE id_usuario=v_admin;
+
+    UPDATE public.perfiles_usuario SET id_rol=2,activo=true
+    WHERE id_usuario=u_personal;
+
+    UPDATE public.perfiles_usuario SET id_rol=1,activo=true
+    WHERE id_usuario=u_general;
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,v_animal,'Ficha temporal P08D',
+        'Perro','','Macho','Prueba complementaria',
+        'https://res.cloudinary.com/prueba/image/upload/ficha.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||v_animal::text
+    );
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,u_candidato,'Candidato temporal P08D',
+        'Perro','','Macho','Candidato ficticio',
+        'https://res.cloudinary.com/prueba/image/upload/candidato.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||u_candidato::text
+    );
+
+    PERFORM public.preparar_avistamiento(
+        u_general,u_avistamiento,u_candidato,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08D'
+    );
+
+    PERFORM public.registrar_avistamiento_con_foto(
+        u_general,u_avistamiento,u_candidato,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08D',
+        'https://res.cloudinary.com/prueba/image/upload/avistamiento.png',
+        'patitas_espoch/avistamientos/'||u_general::text||'/'||u_avistamiento::text
+    );
+
+    PERFORM pg_temp.simular_usuario(u_general,'service_role');
+
+    SET LOCAL ROLE service_role;
+
+    v_trabajo := public.iniciar_identificacion_fotografica(
+        u_avistamiento,u_general
+    );
+
+    PERFORM public.finalizar_identificacion_fotografica(
+        (v_trabajo->>'id_analisis')::uuid,
+        u_general,
+        jsonb_build_array(
+            jsonb_build_object(
+                'id_animal',v_animal,
+                'explicacion','Coincidencia ficticia P08D'
+            )
+        )
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.comprobar(
+        EXISTS (
+            SELECT 1 FROM public.coincidencias_fotograficas
+            WHERE id_avistamiento=u_avistamiento
+            AND id_animal_candidato=v_animal
+        ),
+        'Coincidencia fotografica ficticia creada'
+    );
+
+    PERFORM pg_temp.simular_usuario(u_general);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_incidencia(
+        u_incidencia,v_animal,'herido',
+        'Incidencia temporal para prueba P08D',
+        NULL,NULL,NULL
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.simular_usuario(u_personal);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.actualizar_estado_incidencia(
+        u_incidencia,'reportada','en_atencion'
+    );
+
+    PERFORM public.actualizar_estado_incidencia(
+        u_incidencia,'en_atencion','resuelta'
+    );
+
+    RESET ROLE;
+
+    v_incidencia := u_incidencia;
+
+    PERFORM pg_temp.simular_usuario(v_admin);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.archivar_ficha_animal(v_animal);
+
+    RESET ROLE;
+
+    RAISE NOTICE 'Datos ficticios P08D preparados correctamente';
 
     -- 3. Simular identidad del administrador.
 
@@ -134,12 +303,17 @@ BEGIN
     ) ultimo ON ultimo.fecha_registro = c.fecha_analisis
 
     WHERE c.id_animal_candidato = v_animal
+      AND v.id_avistamiento = u_avistamiento
       AND v.id_animal <> v_animal
       AND p.activo IS TRUE
       AND p.id_rol IN (1, 2, 3)
 
     LIMIT 1;
 
+
+    IF v_avistamiento IS NULL THEN
+        RAISE EXCEPTION 'No se encontro el candidato ficticio.';
+    END IF;
 
     -- 6. Verificar que Copito aparece como candidato
     -- antes de su eliminacion.

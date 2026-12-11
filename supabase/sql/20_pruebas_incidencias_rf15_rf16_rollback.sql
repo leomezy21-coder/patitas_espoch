@@ -117,6 +117,15 @@ BEGIN
     (u_admin,     u_admin::text     || '@espoch.edu.ec'),
     (u_inactivo,  u_inactivo::text  || '@espoch.edu.ec');
 
+  -- P08: Preparar roles asignados.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (u_personal,2,u_admin,true),
+    (u_admin,3,u_admin,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
+
   -- Verificar que cada UPDATE afecte exactamente la fila creada por el trigger
   UPDATE public.perfiles_usuario
      SET nombre_completo = 'Estudiante General 1'

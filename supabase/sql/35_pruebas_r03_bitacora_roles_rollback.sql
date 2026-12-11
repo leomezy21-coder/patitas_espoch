@@ -26,14 +26,21 @@ BEGIN
 
   -- Algunas copias locales del esquema no incluyen el trigger de auth.users.
   -- Crear o actualizar solo los perfiles temporales de esta transaccion.
-  INSERT INTO public.perfiles_usuario (id_usuario, id_rol, activo) VALUES
-    (a, 3, true),
-    (b, 3, true),
-    (g, 1, true),
-    (p, 2, true),
-    (i, 3, false)
-  ON CONFLICT (id_usuario) DO UPDATE
-    SET id_rol = EXCLUDED.id_rol, activo = EXCLUDED.activo;
+  -- P08: Asignar roles antes de seleccionarlos.
+  INSERT INTO public.usuario_roles
+    (id_usuario,id_rol,asignado_por,activo)
+  VALUES
+    (a,3,a,true),
+    (b,3,a,true),
+    (p,2,a,true),
+    (i,3,a,true)
+  ON CONFLICT (id_usuario,id_rol)
+  DO UPDATE SET activo=true;
+
+  UPDATE public.perfiles_usuario SET id_rol=3, activo=true WHERE id_usuario IN (a,b);
+  UPDATE public.perfiles_usuario SET id_rol=1, activo=true WHERE id_usuario=g;
+  UPDATE public.perfiles_usuario SET id_rol=2, activo=true WHERE id_usuario=p;
+  UPDATE public.perfiles_usuario SET id_rol=3, activo=false WHERE id_usuario=i;
 
   IF has_table_privilege('anon', 'public.bitacora_cambio_roles', 'SELECT') OR
      has_table_privilege('anon', 'public.bitacora_cambio_roles', 'INSERT') OR
@@ -102,7 +109,7 @@ BEGIN
   END;
 
   BEGIN
-    PERFORM public.asignar_rol_usuario(i, 1::smallint, 3::smallint);
+    PERFORM public.asignar_rol_usuario(i, 2::smallint, 1::smallint);
     RAISE EXCEPTION 'Permitio modificar cuenta inactiva';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
@@ -114,7 +121,7 @@ BEGIN
   END;
 
   BEGIN
-    PERFORM public.asignar_rol_usuario(g, 2::smallint, 3::smallint);
+    PERFORM public.asignar_rol_usuario(g, 2::smallint, 2::smallint);
     RAISE EXCEPTION 'No detecto rol obsoleto';
   EXCEPTION WHEN serialization_failure THEN NULL;
   END;
@@ -148,28 +155,46 @@ BEGIN
     RAISE EXCEPTION 'Datos incorrectos en bitacora tras promocion';
   END IF;
 
-  -- Revocacion: otro_admin (3) -> usuario_general (1)
-  PERFORM public.asignar_rol_usuario(b, 1::smallint, 3::smallint);
+  -- Impedir destitucion directa sin gobernanza.
+  BEGIN
+    PERFORM public.asignar_rol_usuario(b,1::smallint,3::smallint);
+    RAISE EXCEPTION 'Permitio destitucion sin gobernanza';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+
+  -- El usuario selecciona el rol personal asignado.
+  PERFORM set_config('request.jwt.claim.sub',g::text,true);
+  PERFORM public.seleccionar_rol_activo(2::smallint);
+
+  -- Retiro autorizado del rol personal.
+  PERFORM set_config('request.jwt.claim.sub',a::text,true);
+  PERFORM public.asignar_rol_usuario(g,1::smallint,2::smallint);
 
   SELECT * INTO v_reg
-    FROM public.bitacora_cambio_roles
-    WHERE id_usuario_afectado = b
-    ORDER BY id_registro DESC
-    LIMIT 1;
-  IF NOT FOUND OR v_reg.id_administrador <> a OR
-     v_reg.rol_anterior <> 3 OR
-     v_reg.rol_nuevo <> 1 OR
-     v_reg.fecha_cambio IS NULL THEN
-    RAISE EXCEPTION 'Datos incorrectos en bitacora tras revocacion';
+  FROM public.bitacora_cambio_roles
+  WHERE id_usuario_afectado=g
+    AND accion='retiro'
+  ORDER BY id_registro DESC
+  LIMIT 1;
+
+  IF NOT FOUND
+     OR v_reg.id_administrador IS DISTINCT FROM a
+     OR v_reg.rol_anterior IS DISTINCT FROM 2
+     OR v_reg.rol_nuevo IS DISTINCT FROM 1
+     OR v_reg.fecha_cambio IS NULL THEN
+    RAISE EXCEPTION 'Datos incorrectos en bitacora tras retiro';
   END IF;
 
-  -- El administrador revocado pierde de inmediato el permiso de asignar roles y no genera registro.
-  PERFORM set_config('request.jwt.claim.sub', b::text, true);
+  -- Verificar revocacion efectiva del rol personal.
+  PERFORM set_config('request.jwt.claim.sub',g::text,true);
+
   BEGIN
-    PERFORM public.asignar_rol_usuario(g, 1::smallint, 2::smallint);
-    RAISE EXCEPTION 'Un administrador revocado conservo permiso para asignar roles';
+    PERFORM public.seleccionar_rol_activo(2::smallint);
+    RAISE EXCEPTION 'Permitio seleccionar rol retirado';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+
+  RAISE NOTICE 'Bitacora de asignacion y retiro: OK';
 
   PERFORM set_config('request.jwt.claim.sub', a::text, true);
   SELECT count(*) INTO v_total

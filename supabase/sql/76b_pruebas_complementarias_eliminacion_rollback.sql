@@ -155,8 +155,13 @@ DO $pruebas$
 
 DECLARE
 
-    v_animal uuid :=
-        '1287ff72-a979-49fe-afc9-58b7a817f326';
+    v_animal uuid := gen_random_uuid();
+    u_general uuid := gen_random_uuid();
+    u_personal uuid := gen_random_uuid();
+    u_candidato uuid := gen_random_uuid();
+    u_avistamiento uuid := gen_random_uuid();
+    u_incidencia uuid := gen_random_uuid();
+    v_trabajo jsonb;
 
     v_admin uuid;
 
@@ -202,13 +207,129 @@ BEGIN
     -- A. COMPROBAR EL ENTORNO
     -- =================================================
 
-    SELECT id_usuario
-    INTO v_admin
-    FROM public.perfiles_usuario
-    WHERE id_rol = 3
-      AND activo IS TRUE
-    ORDER BY id_usuario
-    LIMIT 1;
+    -- P08: Preparacion complementaria ficticia.
+
+    IF EXISTS (
+        SELECT 1 FROM public.solicitudes_administrativas
+        WHERE estado IN ('pendiente','aprobada')
+    ) THEN
+        RAISE EXCEPTION 'Existe una solicitud administrativa abierta';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.registros_interoperabilidad
+        WHERE servicio='Gemini'
+        AND operacion='identificar_fotografia'
+        AND resultado='en_curso'
+    ) THEN
+        RAISE EXCEPTION 'Existe un analisis Gemini en curso';
+    END IF;
+
+    v_admin := gen_random_uuid();
+
+    INSERT INTO auth.users(id,email) VALUES
+      (v_admin,'p08b-admin-'||v_admin::text||'@espoch.edu.ec'),
+      (u_general,'p08b-general-'||u_general::text||'@espoch.edu.ec'),
+      (u_personal,'p08b-personal-'||u_personal::text||'@espoch.edu.ec');
+
+    INSERT INTO public.usuario_roles
+      (id_usuario,id_rol,asignado_por,activo)
+    VALUES
+      (v_admin,3,v_admin,true),
+      (v_admin,2,v_admin,true),
+      (u_personal,2,v_admin,true)
+    ON CONFLICT (id_usuario,id_rol)
+    DO UPDATE SET activo=true;
+
+    UPDATE public.perfiles_usuario SET id_rol=3,activo=true
+    WHERE id_usuario=v_admin;
+
+    UPDATE public.perfiles_usuario SET id_rol=2,activo=true
+    WHERE id_usuario=u_personal;
+
+    UPDATE public.perfiles_usuario SET id_rol=1,activo=true
+    WHERE id_usuario=u_general;
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,v_animal,'Ficha temporal P08B',
+        'Perro','','Macho','Prueba complementaria',
+        'https://res.cloudinary.com/prueba/image/upload/ficha.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||v_animal::text
+    );
+
+    PERFORM public.registrar_animal_con_foto(
+        u_general,u_candidato,'Candidato temporal P08B',
+        'Perro','','Macho','Candidato ficticio',
+        'https://res.cloudinary.com/prueba/image/upload/candidato.png',
+        'patitas_espoch/animales/'||u_general::text||'/'||u_candidato::text
+    );
+
+    PERFORM public.preparar_avistamiento(
+        u_general,u_avistamiento,v_animal,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08B'
+    );
+
+    PERFORM public.registrar_avistamiento_con_foto(
+        u_general,u_avistamiento,v_animal,
+        -1.65440,-78.67990,8.5,
+        now()-interval '2 minutes','Avistamiento temporal P08B',
+        'https://res.cloudinary.com/prueba/image/upload/avistamiento.png',
+        'patitas_espoch/avistamientos/'||u_general::text||'/'||u_avistamiento::text
+    );
+
+    PERFORM pg_temp.simular_usuario(u_general,'service_role');
+
+    SET LOCAL ROLE service_role;
+
+    v_trabajo := public.iniciar_identificacion_fotografica(
+        u_avistamiento,u_general
+    );
+
+    PERFORM public.finalizar_identificacion_fotografica(
+        (v_trabajo->>'id_analisis')::uuid,
+        u_general,
+        jsonb_build_array(
+            jsonb_build_object(
+                'id_animal',u_candidato,
+                'explicacion','Coincidencia ficticia P08B'
+            )
+        )
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.comprobar(
+        EXISTS (
+            SELECT 1 FROM public.coincidencias_fotograficas
+            WHERE id_avistamiento=u_avistamiento
+            AND id_animal_candidato=u_candidato
+        ),
+        'Coincidencia fotografica ficticia creada'
+    );
+
+    PERFORM pg_temp.simular_usuario(u_general);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_incidencia(
+        u_incidencia,v_animal,'herido',
+        'Incidencia temporal para prueba P08B',
+        NULL,NULL,NULL
+    );
+
+    RESET ROLE;
+
+    PERFORM pg_temp.simular_usuario(v_admin);
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.archivar_ficha_animal(v_animal);
+
+    RESET ROLE;
+
+    RAISE NOTICE 'Datos ficticios P08B preparados correctamente';
+
 
     PERFORM pg_temp.comprobar(
         v_admin IS NOT NULL,
@@ -1179,6 +1300,10 @@ BEGIN
 
     END IF;
 
+
+    IF cardinality(v_omitidas)>0 THEN
+        RAISE EXCEPTION 'Existen pruebas omitidas: %',v_omitidas;
+    END IF;
 
     -- Guardar resultados despues del rollback interno.
 
