@@ -17,6 +17,7 @@ class AvistamientosRecientes extends StatefulWidget {
   final String? idAnimal;
   final int limite;
   final int maximoVisible;
+  final bool estiloInicio;
   final ValueChanged<List<AvistamientoModelo>>? alCargar;
   final TileProvider? proveedorTeselasMapa;
 
@@ -26,12 +27,14 @@ class AvistamientosRecientes extends StatefulWidget {
     this.idAnimal,
     this.limite = 5,
     this.maximoVisible = 5,
+    this.estiloInicio = false,
     this.alCargar,
     this.proveedorTeselasMapa,
   });
 
   @override
-  State<AvistamientosRecientes> createState() => _EstadoAvistamientosRecientes();
+  State<AvistamientosRecientes> createState() =>
+      _EstadoAvistamientosRecientes();
 }
 
 class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
@@ -170,17 +173,31 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
 
   @override
   Widget build(BuildContext context) => Card(
+    margin: widget.estiloInicio ? EdgeInsets.zero : null,
+    elevation: widget.estiloInicio ? 0 : null,
+    shape: widget.estiloInicio
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: TemaPatitas.colorBordeCampo),
+          )
+        : null,
     child: Padding(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(widget.estiloInicio ? 14 : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Últimos Avistamientos',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: widget.estiloInicio
+                        ? TemaPatitas.colorMarronOscuro
+                        : null,
+                  ),
                 ),
               ),
               IconButton(
@@ -213,8 +230,29 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                       ListTile(
                         key: ValueKey('avistamiento_${reporte.id}'),
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.location_on_outlined),
-                        title: Text(reporte.nombreAnimal),
+                        leading: widget.estiloInicio
+                            ? Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: TemaPatitas.colorVerdeClaro,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.location_on_outlined,
+                                  color: TemaPatitas.colorVerdeEsmeralda,
+                                ),
+                              )
+                            : const Icon(Icons.location_on_outlined),
+                        title: Text(
+                          reporte.nombreAnimal,
+                          style: widget.estiloInicio
+                              ? const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: TemaPatitas.colorMarronOscuro,
+                                )
+                              : null,
+                        ),
                         subtitle: Text(
                           '${reporte.fechaVisible}\n${reporte.coordenadas}${reporte.urlFotografia == null ? '\nFoto pendiente' : ''}',
                         ),
@@ -231,10 +269,10 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                       ),
                       if (reporte.tieneCoordenadasValidas)
                         Padding(
-                          padding: const EdgeInsets.only(
-                            left: 36,
-                            right: 4,
-                            bottom: 8,
+                          padding: EdgeInsets.only(
+                            left: widget.estiloInicio ? 0 : 36,
+                            right: widget.estiloInicio ? 0 : 4,
+                            bottom: widget.estiloInicio ? 10 : 8,
                           ),
                           child: Align(
                             alignment: Alignment.centerLeft,
@@ -251,7 +289,12 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                                 side: const BorderSide(
                                   color: TemaPatitas.colorVerdeEsmeralda,
                                 ),
-                                visualDensity: VisualDensity.compact,
+                                minimumSize: widget.estiloInicio
+                                    ? const Size(double.infinity, 48)
+                                    : null,
+                                visualDensity: widget.estiloInicio
+                                    ? VisualDensity.standard
+                                    : VisualDensity.compact,
                               ),
                               icon: _idCalculandoRuta == reporte.id
                                   ? const SizedBox(
@@ -273,15 +316,45 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                             ),
                           ),
                         ),
-                      const Divider(height: 1),
+                      Divider(height: widget.estiloInicio ? 16 : 1),
                     ],
                   ),
                 ),
-          const SizedBox(height: 6),
-          const Text(
-            'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
-            style: TextStyle(fontSize: 12),
-          ),
+          SizedBox(height: widget.estiloInicio ? 8 : 6),
+          if (widget.estiloInicio)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: TemaPatitas.colorVerdeClaro,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: TemaPatitas.colorVerdeEsmeralda,
+                    size: 20,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: TemaPatitas.colorTextoSecundario,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            const Text(
+              'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
+              style: TextStyle(fontSize: 12),
+            ),
         ],
       ),
     ),

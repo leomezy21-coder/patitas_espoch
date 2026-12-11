@@ -1077,60 +1077,65 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
   Widget _construirEncabezadoSuperiorMarca({
     required PerfilUsuarioModelo? perfilVerificado,
   }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 12, 6),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+      decoration: const BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        border: Border(bottom: BorderSide(color: TemaPatitas.colorBordeCampo)),
+      ),
       child: Row(
         children: [
-          // Marca institucional horizontal estilo Figma
           Expanded(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const RayosDecorativosPatitas(esIzquierdo: true),
-                const SizedBox(width: 2),
-                Image.asset(
-                  'assets/imagenes/logo_patitas.png',
-                  height: 40,
-                  fit: BoxFit.contain,
-                  errorBuilder: (contexto, error, traza) => const Icon(
-                    Icons.pets_rounded,
-                    size: 28,
-                    color: TemaPatitas.colorNaranjaPrimario,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Text(
-                        'Patitas',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          color: TemaPatitas.colorMarronOscuro,
-                          height: 0.98,
-                        ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset(
+                      'assets/imagenes/logo_patitas.png',
+                      height: 40,
+                      fit: BoxFit.contain,
+                      errorBuilder: (contexto, error, traza) => const Icon(
+                        Icons.pets_rounded,
+                        size: 32,
+                        color: TemaPatitas.colorVerdeEsmeralda,
                       ),
-                      Text(
-                        'ESPOCH',
-                        style: TextStyle(
-                          fontSize: 17.5,
-                          fontWeight: FontWeight.w900,
-                          color: TemaPatitas.colorNaranjaPrimario,
-                          height: 1.05,
-                          letterSpacing: 0.3,
+                    ),
+                    const SizedBox(width: 8),
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Patitas',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: TemaPatitas.colorMarronOscuro,
+                            height: 1.05,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                        Text(
+                          'ESPOCH',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFC24D0B),
+                            height: 1.1,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                const RayosDecorativosPatitas(esIzquierdo: false),
-              ],
+              ),
             ),
           ),
+          const SizedBox(width: 4),
 
           // Controles de accion en la esquina superior derecha
           if (perfilVerificado != null && perfilVerificado.activo) ...[
@@ -1139,7 +1144,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
               onPressed: _mostrarAvisoNotificaciones,
               tooltip: 'Notificaciones',
               style: IconButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.9),
+                minimumSize: const Size(48, 48),
+                backgroundColor: TemaPatitas.colorCremaCampo,
                 foregroundColor: TemaPatitas.colorMarronOscuro,
               ),
 
@@ -1164,7 +1170,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: TemaPatitas.colorNaranjaPrimario,
+                              color: const Color(0xFFC24D0B),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
@@ -1188,7 +1194,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
               icon: const Icon(Icons.badge_outlined, size: 21),
               tooltip: 'Perfil y rol',
               style: IconButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.9),
+                minimumSize: const Size(48, 48),
+                backgroundColor: TemaPatitas.colorCremaCampo,
                 foregroundColor: TemaPatitas.colorVerdeEsmeralda,
               ),
               onPressed: () => _mostrarDialogoPerfilYRol(perfilVerificado),
@@ -1199,7 +1206,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
             icon: const Icon(Icons.logout_outlined, size: 21),
             tooltip: 'Cerrar sesión',
             style: IconButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.9),
+              minimumSize: const Size(48, 48),
+              backgroundColor: TemaPatitas.colorCremaCampo,
               foregroundColor: TemaPatitas.colorMarronOscuro,
             ),
             onPressed: _cerrandoSesion || _verificandoPerfil
@@ -1219,19 +1227,16 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child: Container(
           decoration: BoxDecoration(
             color: TemaPatitas.colorSuperficie,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: TemaPatitas.colorNaranjaPrimario.withValues(alpha: 0.55),
-              width: 1.5,
-            ),
+            border: Border.all(color: TemaPatitas.colorBordeCampo, width: 1),
             boxShadow: const [
               BoxShadow(
                 color: TemaPatitas.colorSombraCalida,
-                blurRadius: 16,
+                blurRadius: 10,
                 offset: Offset(0, 4),
               ),
             ],
@@ -1241,17 +1246,17 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
             child: NavigationBarTheme(
               data: NavigationBarThemeData(
                 backgroundColor: TemaPatitas.colorSuperficie,
-                indicatorColor: TemaPatitas.colorDuraznoClaro,
-                height: 66,
+                indicatorColor: TemaPatitas.colorVerdeClaro,
+                height: 70,
                 labelTextStyle: WidgetStateProperty.resolveWith((estados) {
                   final seleccionado = estados.contains(WidgetState.selected);
                   return TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: seleccionado
                         ? FontWeight.w800
                         : FontWeight.w600,
                     color: seleccionado
-                        ? TemaPatitas.colorMarronOscuro
+                        ? TemaPatitas.colorVerdeEsmeralda
                         : TemaPatitas.colorTextoSecundario,
                   );
                 }),
@@ -1260,7 +1265,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
                   return IconThemeData(
                     size: 24,
                     color: seleccionado
-                        ? TemaPatitas.colorMarronOscuro
+                        ? TemaPatitas.colorVerdeEsmeralda
                         : TemaPatitas.colorTextoSecundario,
                   );
                 }),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../componentes/avistamientos_recientes.dart';
 import '../componentes/componentes_animales_patitas.dart';
-import '../componentes/componentes_autenticacion_patitas.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/incidencia_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
@@ -181,113 +180,123 @@ class VistaInicioComunidad extends StatelessWidget {
 
     final rutaAvatar = CatalogoAvatares.obtenerRuta(avatarId);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        InkWell(
-          onTap: alAbrirPerfilYRol,
-          borderRadius: BorderRadius.circular(30),
-          child: Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: rutaAvatar == null
-                  ? const Color(0xFFD4F0E0)
-                  : Colors.transparent,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: TemaPatitas.colorVerdeEsmeralda.withValues(alpha: 0.25),
-                width: 1.5,
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: TemaPatitas.colorBordeCampo),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          InkWell(
+            onTap: alAbrirPerfilYRol,
+            borderRadius: BorderRadius.circular(30),
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: rutaAvatar == null
+                    ? const Color(0xFFD4F0E0)
+                    : Colors.transparent,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: TemaPatitas.colorVerdeEsmeralda.withValues(
+                    alpha: 0.25,
+                  ),
+                  width: 1.5,
+                ),
               ),
+              child: rutaAvatar == null
+                  ? const Icon(
+                      Icons.person_rounded,
+                      size: 30,
+                      color: TemaPatitas.colorVerdeEsmeralda,
+                    )
+                  : ClipOval(
+                      child: Image.asset(
+                        rutaAvatar,
+                        width: 52,
+                        height: 52,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) {
+                          return const ColoredBox(
+                            color: Color(0xFFD4F0E0),
+                            child: Icon(
+                              Icons.person_rounded,
+                              size: 30,
+                              color: TemaPatitas.colorVerdeEsmeralda,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
             ),
-            child: rutaAvatar == null
-                ? const Icon(
-                    Icons.person_rounded,
-                    size: 30,
-                    color: TemaPatitas.colorVerdeEsmeralda,
-                  )
-                : ClipOval(
-                    child: Image.asset(
-                      rutaAvatar,
-                      width: 52,
-                      height: 52,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) {
-                        return const ColoredBox(
-                          color: Color(0xFFD4F0E0),
-                          child: Icon(
-                            Icons.person_rounded,
-                            size: 30,
-                            color: TemaPatitas.colorVerdeEsmeralda,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                perfil.saludoPersonalizado,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: TemaPatitas.colorMarronOscuro,
-                  height: 1.1,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  perfil.saludoPersonalizado,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: TemaPatitas.colorMarronOscuro,
+                    height: 1.1,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtituloRol,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: TemaPatitas.colorTextoSecundario,
+                const SizedBox(height: 3),
+                Text(
+                  subtituloRol,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: TemaPatitas.colorTextoSecundario,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: TemaPatitas.colorVerdeSalviaClaro.withValues(
-                        alpha: 0.7,
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
-                      borderRadius: BorderRadius.circular(10),
+                      decoration: BoxDecoration(
+                        color: TemaPatitas.colorVerdeSalviaClaro.withValues(
+                          alpha: 0.7,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Rol: ${perfil.rol.etiquetaVisible}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: TemaPatitas.colorVerdeEsmeralda,
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      'Rol: ${perfil.rol.etiquetaVisible}',
+                    Text(
+                      perfil.correo,
                       style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: TemaPatitas.colorVerdeEsmeralda,
+                        fontSize: 12.5,
+                        color: TemaPatitas.colorTextoSecundario,
                       ),
                     ),
-                  ),
-                  Text(
-                    perfil.correo,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: TemaPatitas.colorTextoSecundario,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -308,6 +317,7 @@ class VistaInicioComunidad extends StatelessWidget {
         borderRadius: BorderRadius.circular(22),
         child: Image.asset(
           'assets/imagenes/ilustracion_inicio_cuidemos.png',
+          semanticLabel: 'Cuidemos juntos a nuestros amigos de cuatro patas',
           fit: BoxFit.contain,
           errorBuilder: (contexto, error, traza) => Container(
             padding: const EdgeInsets.all(20),
@@ -339,60 +349,87 @@ class VistaInicioComunidad extends StatelessWidget {
   }
 
   Widget _construirFilaAccesosRapidos(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final accesos = <Widget>[
+      _BotonAccesoRapidoInicio(
+        etiqueta: 'Reportar\navistamiento',
+        icono: Icons.pets_rounded,
+        colorFondoTarjeta: const Color(0xFFE4F7EC),
+        colorBordeTarjeta: const Color(0xFFC2EAD2),
+        colorFondoIcono: const Color(0xFFC7EED8),
+        colorIcono: const Color(0xFF0A6847),
+        colorTexto: const Color(0xFF094230),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: () => _abrirRegistroAvistamiento(context),
+      ),
+      _BotonAccesoRapidoInicio(
+        key: const ValueKey('boton_reportar_incidencia'),
+        etiqueta: 'Reportar\nincidencia',
+        icono: Icons.medical_services_rounded,
+        colorFondoTarjeta: const Color(0xFFFEEBD0),
+        colorBordeTarjeta: const Color(0xFFF9D5A2),
+        colorFondoIcono: const Color(0xFFFDD8A4),
+        colorIcono: const Color(0xFF9A410D),
+        colorTexto: TemaPatitas.colorMarronOscuro,
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: () => _abrirRegistroIncidencia(context),
+      ),
+      _BotonAccesoRapidoInicio(
+        etiqueta: 'Ver mapa\nde animales',
+        icono: Icons.location_on_rounded,
+        colorFondoTarjeta: const Color(0xFFDFF2FE),
+        colorBordeTarjeta: const Color(0xFFBBE1FA),
+        colorFondoIcono: const Color(0xFFC2E5FC),
+        colorIcono: const Color(0xFF0277BD),
+        colorTexto: const Color(0xFF0B3954),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: alAbrirMapa,
+      ),
+      _BotonAccesoRapidoInicio(
+        etiqueta: 'Escanear\nQR',
+        icono: Icons.qr_code_scanner_rounded,
+        colorFondoTarjeta: const Color(0xFFEDE7FE),
+        colorBordeTarjeta: const Color(0xFFD6C8FD),
+        colorFondoIcono: const Color(0xFFDAD0FD),
+        colorIcono: const Color(0xFF6A1B9A),
+        colorTexto: const Color(0xFF2E1A47),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: () => _abrirEscaneoQr(context),
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: _BotonAccesoRapidoInicio(
-            etiqueta: 'Reportar\navistamiento',
-            icono: Icons.pets_rounded,
-            colorFondoTarjeta: const Color(0xFFE4F7EC),
-            colorBordeTarjeta: const Color(0xFFC2EAD2),
-            colorFondoIcono: const Color(0xFFC7EED8),
-            colorIcono: const Color(0xFF0A6847),
-            colorTexto: const Color(0xFF094230),
-            alPresionar: () => _abrirRegistroAvistamiento(context),
+        const Text(
+          'Accesos rápidos',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: TemaPatitas.colorMarronOscuro,
           ),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _BotonAccesoRapidoInicio(
-            key: const ValueKey('boton_reportar_incidencia'),
-            etiqueta: 'Reportar\nincidencia',
-            icono: Icons.medical_services_rounded,
-            colorFondoTarjeta: const Color(0xFFFEEBD0),
-            colorBordeTarjeta: const Color(0xFFF9D5A2),
-            colorFondoIcono: const Color(0xFFFDD8A4),
-            colorIcono: TemaPatitas.colorNaranjaPrimario,
-            colorTexto: TemaPatitas.colorMarronOscuro,
-            alPresionar: () => _abrirRegistroIncidencia(context),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _BotonAccesoRapidoInicio(
-            etiqueta: 'Ver mapa\nde animales',
-            icono: Icons.location_on_rounded,
-            colorFondoTarjeta: const Color(0xFFDFF2FE),
-            colorBordeTarjeta: const Color(0xFFBBE1FA),
-            colorFondoIcono: const Color(0xFFC2E5FC),
-            colorIcono: const Color(0xFF0277BD),
-            colorTexto: const Color(0xFF0B3954),
-            alPresionar: alAbrirMapa,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _BotonAccesoRapidoInicio(
-            etiqueta: 'Escanear\nQR',
-            icono: Icons.qr_code_scanner_rounded,
-            colorFondoTarjeta: const Color(0xFFEDE7FE),
-            colorBordeTarjeta: const Color(0xFFD6C8FD),
-            colorFondoIcono: const Color(0xFFDAD0FD),
-            colorIcono: const Color(0xFF6A1B9A),
-            colorTexto: const Color(0xFF2E1A47),
-            alPresionar: () => _abrirEscaneoQr(context),
-          ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (contexto, limites) {
+            final escala = MediaQuery.textScalerOf(contexto).scale(1);
+            final columnas = limites.maxWidth < 280 || escala > 1.4 ? 1 : 2;
+            const espacio = 10.0;
+            final ancho =
+                (limites.maxWidth - espacio * (columnas - 1)) / columnas;
+
+            return Wrap(
+              spacing: espacio,
+              runSpacing: espacio,
+              children: [
+                for (final acceso in accesos)
+                  SizedBox(width: ancho, child: acceso),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -425,11 +462,6 @@ class VistaInicioComunidad extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const RayosDecorativosPatitas(
-                esIzquierdo: true,
-                color: TemaPatitas.colorVerdeEsmeralda,
-              ),
-              const SizedBox(width: 4),
               Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -487,7 +519,7 @@ class VistaInicioComunidad extends StatelessWidget {
                     Text(
                       'Registra un nuevo amigo en Patitas ESPOCH',
                       style: TextStyle(
-                        fontSize: compacto ? 11.5 : 12.5,
+                        fontSize: compacto ? 11.5 : 13,
                         fontWeight: FontWeight.w500,
                         color: TemaPatitas.colorTextoSecundario,
                         height: 1.25,
@@ -528,7 +560,7 @@ class VistaInicioComunidad extends StatelessWidget {
   Widget _construirSeccionUltimosAvistamientos() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      AvistamientosRecientes(perfil: perfil),
+      AvistamientosRecientes(perfil: perfil, estiloInicio: true),
       Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(
@@ -1877,6 +1909,7 @@ class _BotonAccesoRapidoInicio extends StatelessWidget {
   final Color colorIcono;
   final Color colorTexto;
   final bool permitirCrecimientoVertical;
+  final bool estiloComunidad;
   final VoidCallback? alPresionar;
 
   const _BotonAccesoRapidoInicio({
@@ -1889,11 +1922,57 @@ class _BotonAccesoRapidoInicio extends StatelessWidget {
     required this.colorIcono,
     required this.colorTexto,
     this.permitirCrecimientoVertical = false,
+    this.estiloComunidad = false,
     this.alPresionar,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (estiloComunidad) {
+      return Material(
+        color: colorFondoTarjeta,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colorBordeTarjeta),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: alPresionar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: colorFondoIcono,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icono, color: colorIcono, size: 23),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      etiqueta,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                        color: colorTexto,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Material(
       color: colorFondoTarjeta,
       shape: RoundedRectangleBorder(
