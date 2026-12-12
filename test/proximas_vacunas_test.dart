@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:patitas_espoch/componentes/componentes_listados_patitas.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
@@ -72,6 +73,60 @@ void main() {
   });
 
   tearDown(ServicioAnimales.restaurarProveedor);
+
+  testWidgets(
+    'SEG-03.2 vacunas: solo tres filtros, conserva especies antiguas en Todos',
+    (tester) async {
+      proveedor.animales = [
+        _crearAnimalConVacunas(
+          id: 'legado',
+          nombre: 'Animal legado',
+          especie: 'Conejo',
+          vacunaciones: [
+            {
+              'id_vacunacion': 'vac-legado',
+              'nombre': 'Vacuna de prueba',
+              'fecha_aplicacion': '2025-06-15',
+              'proxima_dosis': '2026-06-15',
+            },
+          ],
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaProximasVacunas(
+            perfil: _perfilPersonalAutorizado,
+            obtenerFechaActual: () => _fechaFijaPrueba,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<FiltroEspecieListadoPatitas>(
+              find.byType(FiltroEspecieListadoPatitas),
+            )
+            .map((f) => f.etiqueta),
+        orderedEquals(['Todos', 'Perros', 'Gatos']),
+      );
+      expect(find.text('Todas · 1 dosis'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      for (final especie in ['Perro', 'Gato']) {
+        await tester.tap(
+          find.byKey(ValueKey('filtro_especie_vacuna_$especie')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Animal legado'), findsNothing);
+      }
+      await tester.tap(
+        find.byKey(const ValueKey('filtro_especie_vacuna_Todos')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Todas · 1 dosis'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test('V02: Clasifica vacunas de hoy, próximas y atrasadas por fecha de calendario e ignora vacunas sin próxima dosis', () {
     final animales = [

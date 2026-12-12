@@ -102,26 +102,6 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
         fechaReferencia: _fechaReferencia,
       );
 
-  List<String> get _especiesDisponibles {
-    final especiesExtras = <String>{};
-    for (final dosis in _todasLasDosis) {
-      final especie = dosis.animal.especie.trim();
-      if (especie.isNotEmpty && especie != 'Perro' && especie != 'Gato') {
-        especiesExtras.add(especie);
-      }
-    }
-    return ['Todos', 'Perro', 'Gato', ...especiesExtras];
-  }
-
-  String _etiquetaEspecie(String especie) {
-    return switch (especie) {
-      'Todos' => 'Todos',
-      'Perro' => 'Perros',
-      'Gato' => 'Gatos',
-      _ => especie,
-    };
-  }
-
   List<DosisVacunaPendiente> get _dosisFiltradas {
     final termino = _busqueda.trim().toLowerCase();
     return _todasLasDosis.where((dosis) {
@@ -395,11 +375,11 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
       spacing: 7,
       runSpacing: 4,
       children: [
-        for (final especie in _especiesDisponibles)
+        for (final (especie, etiqueta) in EstiloListadoPatitas.opcionesEspecie)
           FiltroEspecieListadoPatitas(
             key: ValueKey('filtro_especie_vacuna_$especie'),
             especie: especie,
-            etiqueta: _etiquetaEspecie(especie),
+            etiqueta: etiqueta,
             seleccionado: _especieSeleccionada == especie,
             alSeleccionar: (_) {
               setState(() {

@@ -30,6 +30,52 @@ ResumenReevaluacion _registro(
 );
 
 void main() {
+  testWidgets(
+    'SEG-03.2 reevaluaciones: solo tres filtros, conserva especie sin identificar',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaReevaluacionesComportamiento(
+            perfil: _admin,
+            cargarReevaluaciones: () async => [
+              _registro(
+                'legado',
+                'Animal legado',
+                '',
+                EstadoReevaluacion.resuelto,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<FiltroEspecieListadoPatitas>(
+              find.byType(FiltroEspecieListadoPatitas),
+            )
+            .map((f) => f.etiqueta),
+        orderedEquals(['Todos', 'Perros', 'Gatos']),
+      );
+      expect(find.text('Todas · 1 registro'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      for (final especie in ['Perro', 'Gato']) {
+        await tester.tap(
+          find.byKey(ValueKey('filtro_especie_reevaluacion_$especie')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Animal legado'), findsNothing);
+      }
+      await tester.tap(
+        find.byKey(const ValueKey('filtro_especie_reevaluacion_Todos')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Todas · 1 registro'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('VIS-02 comparte componentes y conserva filtros independientes', (
     tester,
   ) async {
@@ -49,7 +95,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FondoListadoPatitas), findsOneWidget);
     expect(find.byType(IndicadorResumenPatitas), findsNWidgets(3));
-    expect(find.byType(FiltroEspecieListadoPatitas), findsNWidgets(4));
+    expect(find.byType(FiltroEspecieListadoPatitas), findsNWidgets(3));
     await tester.tap(
       find.byKey(const ValueKey('filtro_reevaluacion_resuelto')),
     );

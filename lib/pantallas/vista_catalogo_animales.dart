@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_animales_patitas.dart';
+import '../componentes/componentes_listados_patitas.dart';
 import '../componentes/dialogo_eliminar_ficha_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
@@ -17,6 +18,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
   final bool habilitarGestionArchivadas;
+  final bool actualizarEnBarra;
   const VistaCatalogoAnimales({
     super.key,
     this.animales,
@@ -26,6 +28,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
     this.habilitarGestionArchivadas = false,
+    this.actualizarEnBarra = false,
   });
 
   /// Criterio unico para el contador y el listado de "Fichas pendientes"
@@ -43,10 +46,10 @@ class VistaCatalogoAnimales extends StatefulWidget {
       animal.activo && animal.revisionAdministrativa == 'pendiente';
 
   @override
-  State<VistaCatalogoAnimales> createState() => _VistaCatalogoAnimalesEstado();
+  State<VistaCatalogoAnimales> createState() => VistaCatalogoAnimalesEstado();
 }
 
-class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
+class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   final TextEditingController _controladorBusqueda = TextEditingController();
   final ScrollController _controladorLista = ScrollController();
   List<AnimalModelo> _todosLosAnimales = const [];
@@ -63,6 +66,11 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
   void _cambioRemoto() {
     if (widget.animales == null) _cargar();
+  }
+
+  Future<void> actualizarDesdeBarra() async {
+    if (!mounted || _cargando || widget.animales != null) return;
+    await _cargar();
   }
 
   Future<void> _cargar() async {
@@ -386,6 +394,9 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.soloRegistrosPendientesRevision) {
+      return FondoListadoPatitas(child: _construirRegistrosPendientes(context));
+    }
     final animales = _animalesFiltrados;
     final hayDemostracion = _todosLosAnimales.any(
       (animal) => animal.esDemostracion,
@@ -575,6 +586,174 @@ class _VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _construirRegistrosPendientes(BuildContext context) {
+    final animales = _animalesFiltrados;
+    if (_cargando && _todosLosAnimales.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined),
+              const SizedBox(height: 12),
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _cargar,
+                child: const Text('Reintentar consulta'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      child: CustomScrollView(
+        controller: _controladorLista,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('busqueda_catalogo'),
+                          controller: _controladorBusqueda,
+                          onChanged: (valor) =>
+                              setState(() => _terminoBusqueda = valor),
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                          decoration:
+                              EstiloListadoPatitas.buscador(
+                                accionLimpiar: _controladorBusqueda.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Borrar búsqueda',
+                                        onPressed: _limpiarBusqueda,
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                              ).copyWith(
+                                hintText: 'Buscar por nombre, zona o rasgo',
+                              ),
+                        ),
+                      ),
+                      if (widget.animales == null &&
+                          !widget.actualizarEnBarra) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Actualizar catálogo',
+                          onPressed: _cargando ? null : _cargar,
+                          color: TemaPatitas.colorMarronOscuro,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final (especie, etiqueta)
+                          in EstiloListadoPatitas.opcionesEspecie)
+                        FiltroEspecieListadoPatitas(
+                          key: ValueKey('filtro_$etiqueta'),
+                          especie: especie,
+                          etiqueta: etiqueta,
+                          seleccionado: _filtroEspecie == etiqueta,
+                          alSeleccionar: (_) =>
+                              setState(() => _filtroEspecie = etiqueta),
+                        ),
+                    ],
+                  ),
+                  if (_todosLosAnimales.any(
+                    (animal) => animal.esDemostracion,
+                  )) ...[
+                    const SizedBox(height: 8),
+                    const AvisoDemostracionAnimales(),
+                  ],
+                  const SizedBox(height: 8),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      '${animales.length} ${animales.length == 1 ? 'registro pendiente' : 'registros pendientes'}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: TemaPatitas.colorMarronOscuro,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (animales.isEmpty)
+            SliverToBoxAdapter(child: _construirEstadoVacio())
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (_, indice) => _tarjetaRegistroPendiente(animales[indice]),
+                  childCount: animales.length,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tarjetaRegistroPendiente(AnimalModelo animal) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _abrirFicha(animal),
+        child: TarjetaListadoPatitas(
+          key: ValueKey('tarjeta_animal_${animal.id}'),
+          fotografia: FotografiaAnimalPatitas(animal: animal),
+          nombre: textoAnimalVisible(animal.nombre),
+          estado: const InsigniaListadoPatitas(
+            etiqueta: 'Pendiente',
+            icono: Icons.schedule_rounded,
+            fondo: Color(0xFFFFE6C5),
+            borde: Color(0xFFF0BC85),
+            texto: Color(0xFF8A4305),
+          ),
+          datos: [
+            DatoListadoPatitas(
+              icono: Icons.pets_rounded,
+              colorIcono: TemaPatitas.colorMarronOscuro,
+              texto: textoAnimalVisible(animal.especie),
+              destacado: true,
+            ),
+            DatoListadoPatitas(
+              icono: Icons.location_on_outlined,
+              colorIcono: EstiloListadoPatitas.naranja,
+              texto: textoAnimalVisible(animal.zonaHabitual),
+            ),
+          ],
+          accion: BotonDetalleListadoPatitas(
+            claveBoton: ValueKey('detalle_registro_pendiente_${animal.id}'),
+            alPresionar: () => _abrirFicha(animal),
+          ),
+        ),
       ),
     );
   }

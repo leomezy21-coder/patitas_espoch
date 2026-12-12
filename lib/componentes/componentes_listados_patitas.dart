@@ -8,6 +8,12 @@ abstract final class EstiloListadoPatitas {
   static const borde = Color(0xFFF0CDA8);
   static const crema = Color(0xFFFFF6E9);
 
+  static const opcionesEspecie = <(String, String)>[
+    ('Todos', 'Todos'),
+    ('Perro', 'Perros'),
+    ('Gato', 'Gatos'),
+  ];
+
   static String iconoEspecie(String especie) => switch (especie) {
     'Perro' => '🐶',
     'Gato' => '🐱',

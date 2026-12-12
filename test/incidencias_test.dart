@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:patitas_espoch/componentes/componentes_listados_patitas.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/incidencia_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
@@ -40,6 +41,7 @@ IncidenciaModelo crearIncidenciaMuestra({
   bool generadaAutomaticamente = false,
   String id = idIncidencia1,
   String nombreAnimal = 'Canela',
+  String? especieAnimal = 'Perro',
   TipoIncidencia tipo = TipoIncidencia.herido,
   EstadoIncidencia estado = EstadoIncidencia.reportada,
   String descripcion = 'Herida superficial en la pata derecha.',
@@ -53,7 +55,7 @@ IncidenciaModelo crearIncidenciaMuestra({
     idAnimal: idAnimalPrueba,
     nombreAnimal: nombreAnimal,
     identificadorAnimal: 'PAT-prueba',
-    especieAnimal: 'Perro',
+    especieAnimal: especieAnimal,
     zona: 'Facultad de Mecánica',
     tipo: tipo,
     descripcion: descripcion,
@@ -300,6 +302,245 @@ void main() {
     ServicioIncidencias.restaurarProveedor();
     ServicioUbicacionCampus.restaurarProveedor();
   });
+  testWidgets(
+    'SEG-03.2 incidencias: solo tres filtros, conserva especie desconocida',
+    (tester) async {
+      proveedorIncidencias.incidencias = [
+        crearIncidenciaMuestra(
+          nombreAnimal: 'Animal legado',
+          especieAnimal: null,
+        ),
+      ];
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 1000);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaGestionIncidencias(
+            perfil: crearPerfil(RolUsuario.administrador),
+            soloActivasInicial: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<FiltroEspecieListadoPatitas>(
+              find.byType(FiltroEspecieListadoPatitas),
+            )
+            .map((f) => f.etiqueta),
+        orderedEquals(['Todos', 'Perros', 'Gatos']),
+      );
+      expect(find.text('Activas · 1 incidencia'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      for (final especie in ['Perro', 'Gato']) {
+        await tester.tap(find.byKey(ValueKey('especie_incidencia_$especie')));
+        await tester.pumpAndSettle();
+        expect(find.text('Animal legado'), findsNothing);
+      }
+      await tester.tap(find.byKey(const ValueKey('especie_incidencia_Todos')));
+      await tester.pumpAndSettle();
+      expect(find.text('Activas · 1 incidencia'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SEG-03 detalle de incidencia y confirmacion accesibles con texto al 200 por ciento',
+    (tester) async {
+      proveedorIncidencias.incidencias = [
+        crearIncidenciaMuestra(
+          nombreAnimal: 'Canela con nombre largo',
+          descripcion: 'Descripción extensa de la incidencia para comprobar el desplazamiento vertical y la lectura del historial.',
+        ),
+      ];
+      ServicioAvistamientos.configurarProveedorPrueba(
+        ProveedorAvistamientosMemoria(),
+      );
+      addTearDown(ServicioAvistamientos.restaurarProveedor);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: PantallaGestionIncidencias(
+            perfil: crearPerfil(RolUsuario.administrador),
+            soloActivasInicial: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final detalle = find.byKey(
+        const Key('incidencia_ver_detalle_$idIncidencia1'),
+      );
+      await tester.scrollUntilVisible(
+        detalle,
+        160,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(detalle);
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle de la incidencia'), findsOneWidget);
+      expect(find.text('Historial de estados'), findsOneWidget);
+      final cambiar = find.byKey(
+        const Key('detalle_cambiar_estado_$idIncidencia1'),
+      );
+      await tester.ensureVisible(cambiar);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cambiar).height, greaterThanOrEqualTo(48));
+      await tester.tap(cambiar);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirmar cambio de estado'), findsOneWidget);
+      expect(find.text('Transición: Reportada → En atención'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(proveedorIncidencias.cambiosEstado, 0);
+      final cerrar = find.byKey(const ValueKey('detalle_incidencia_cerrar'));
+      await tester.ensureVisible(cerrar);
+      await tester.pumpAndSettle();
+      await tester.tap(cerrar);
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle de la incidencia'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('Seguimiento: incidencias activas conservan filtros y acciones', (
+    tester,
+  ) async {
+    proveedorIncidencias.incidencias = [
+      crearIncidenciaMuestra(id: idIncidencia1, nombreAnimal: 'Canela'),
+      crearIncidenciaMuestra(
+        id: idIncidencia2,
+        nombreAnimal: 'Copito',
+        estado: EstadoIncidencia.enAtencion,
+      ),
+      crearIncidenciaMuestra(
+        id: idIncidencia3,
+        nombreAnimal: 'Michi',
+        estado: EstadoIncidencia.resuelta,
+      ),
+    ];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(600, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaGestionIncidencias(
+          perfil: crearPerfil(RolUsuario.administrador),
+          soloActivasInicial: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Activas · 2 incidencias'), findsOneWidget);
+    expect(find.byKey(const Key('exportar_google_sheets')), findsOneWidget);
+    expect(find.text('Seguimiento y atención en campus'), findsNothing);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('exportar_google_sheets'))).dy,
+      greaterThan(
+        tester.getBottomLeft(find.text('Activas · 2 incidencias')).dy,
+      ),
+    );
+    final verTodas = find.byKey(
+      const ValueKey('incidencias_ver_todas_seguimiento'),
+    );
+    final reportadas = find.byKey(
+      const ValueKey('indicador_incidencia_reportada'),
+    );
+    final atencion = find.byKey(
+      const ValueKey('indicador_incidencia_en_atencion'),
+    );
+    final resueltas = find.byKey(
+      const ValueKey('indicador_incidencia_resuelta'),
+    );
+    expect(find.byKey(const Key('filtro_incidencia_activas')), findsNothing);
+    expect(find.byKey(const Key('filtro_incidencia_todas')), findsNothing);
+    expect(verTodas, findsOneWidget);
+    expect(
+      tester.widget<IndicadorResumenPatitas>(reportadas).seleccionada,
+      isTrue,
+    );
+    expect(
+      tester.widget<IndicadorResumenPatitas>(atencion).seleccionada,
+      isTrue,
+    );
+    expect(
+      tester.widget<IndicadorResumenPatitas>(resueltas).seleccionada,
+      isFalse,
+    );
+    expect(find.text('Michi'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('indicador_incidencia_resuelta')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Resuelta · 1 incidencia'), findsOneWidget);
+    expect(find.text('Michi'), findsOneWidget);
+    expect(
+      find.byKey(const Key('incidencia_cambiar_estado_$idIncidencia3')),
+      findsNothing,
+    );
+    await tester.tap(verTodas);
+    await tester.pumpAndSettle();
+    expect(find.text('Todas · 3 incidencias'), findsOneWidget);
+    expect(verTodas, findsNothing);
+    for (final indicador in [reportadas, atencion, resueltas]) {
+      expect(
+        tester.widget<IndicadorResumenPatitas>(indicador).seleccionada,
+        isFalse,
+      );
+    }
+    await tester.tap(atencion);
+    await tester.pumpAndSettle();
+    expect(find.text('En atención · 1 incidencia'), findsOneWidget);
+    expect(find.text('Copito'), findsOneWidget);
+    await tester.tap(atencion);
+    await tester.pumpAndSettle();
+    expect(find.text('Todas · 3 incidencias'), findsOneWidget);
+    await tester.tap(reportadas);
+    await tester.pumpAndSettle();
+    expect(find.text('Reportada · 1 incidencia'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('especie_incidencia_Perro')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('busqueda_incidencias_seguimiento')),
+      'Canela',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Reportada · 1 incidencia'), findsOneWidget);
+    await tester.tap(verTodas);
+    await tester.pumpAndSettle();
+    expect(find.text('Todas · 1 incidencia'), findsOneWidget);
+    expect(
+      tester
+          .widget<FiltroEspecieListadoPatitas>(
+            find.byKey(const ValueKey('especie_incidencia_Perro')),
+          )
+          .seleccionado,
+      isTrue,
+    );
+    expect(
+      find.byKey(const Key('incidencia_cambiar_estado_$idIncidencia1')),
+      findsOneWidget,
+    );
+    expect(find.text('Copito'), findsNothing);
+    expect(proveedorIncidencias.cambiosEstado, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Incidencia automatica abre el avistamiento original '
       'y no el mas reciente', (WidgetTester tester) async {
     const idOriginal = 'avistamiento-original';

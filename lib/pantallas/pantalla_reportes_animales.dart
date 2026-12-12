@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../modelos/perfil_usuario_modelo.dart';
+import '../tema/tema_patitas.dart';
 import 'vista_catalogo_animales.dart';
 
 /// Reutiliza el catalogo y su consulta remota; no duplica las fichas.
@@ -11,7 +12,7 @@ import 'vista_catalogo_animales.dart';
 ///   registros basicos activos con `revision_administrativa == 'pendiente'` para el
 ///   acceso del inicio de `administrador` ("Registros pendientes").
 /// - Por defecto conserva "Revision de animales" con el listado completo.
-class PantallaReportesAnimales extends StatelessWidget {
+class PantallaReportesAnimales extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final bool soloPropios;
   final bool soloFichasPendientesSalud;
@@ -26,23 +27,53 @@ class PantallaReportesAnimales extends StatelessWidget {
   });
 
   @override
+  State<PantallaReportesAnimales> createState() =>
+      _PantallaReportesAnimalesEstado();
+}
+
+class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
+  final _catalogo = GlobalKey<VistaCatalogoAnimalesEstado>();
+
+  @override
   Widget build(BuildContext context) {
-    final titulo = soloPropios
+    final titulo = widget.soloPropios
         ? 'Mis reportes'
-        : soloFichasPendientesSalud
+        : widget.soloFichasPendientesSalud
         ? 'Fichas pendientes'
-        : soloRegistrosPendientesRevision
+        : widget.soloRegistrosPendientesRevision
         ? 'Registros pendientes'
         : 'Revisión de animales';
 
     return Scaffold(
-      appBar: AppBar(title: Text(titulo)),
+      appBar: AppBar(
+        title: Text(titulo),
+        backgroundColor: widget.soloRegistrosPendientesRevision
+            ? TemaPatitas.colorCremaFondo
+            : null,
+        foregroundColor: widget.soloRegistrosPendientesRevision
+            ? TemaPatitas.colorMarronOscuro
+            : null,
+        actions: [
+          if (widget.soloRegistrosPendientesRevision)
+            IconButton(
+              key: const ValueKey('registros_pendientes_recargar'),
+              tooltip: 'Actualizar catálogo',
+              onPressed: () async {
+                await _catalogo.currentState?.actualizarDesdeBarra();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: VistaCatalogoAnimales(
-          perfil: perfil,
-          soloPropios: soloPropios,
-          soloFichasPendientesSalud: soloFichasPendientesSalud,
-          soloRegistrosPendientesRevision: soloRegistrosPendientesRevision,
+          key: widget.soloRegistrosPendientesRevision ? _catalogo : null,
+          perfil: widget.perfil,
+          soloPropios: widget.soloPropios,
+          soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
+          soloRegistrosPendientesRevision:
+              widget.soloRegistrosPendientesRevision,
+          actualizarEnBarra: widget.soloRegistrosPendientesRevision,
         ),
       ),
     );

@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:patitas_espoch/componentes/componentes_listados_patitas.dart';
 
 import 'soporte/navegacion_ficha_prueba.dart';
 
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
 import 'package:patitas_espoch/pantallas/vista_catalogo_animales.dart';
+import 'package:patitas_espoch/pantallas/pantalla_reportes_animales.dart';
+import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
+import 'package:patitas_espoch/servicios/servicio_animales.dart';
+
+import 'soporte/proveedor_animales_memoria.dart';
 
 Future<void> montarVista(
   WidgetTester tester,
@@ -31,6 +37,212 @@ Future<void> montarVista(
 }
 
 void main() {
+  testWidgets(
+    'SEG-03.2 pendientes: solo tres filtros, conserva especies antiguas en Todos',
+    (tester) async {
+      final animal = AnimalModelo.desdeSupabase({
+        'id_animal': 'legado',
+        'nombre': 'Animal legado',
+        'especie': 'Conejo',
+        'activo': true,
+        'revision_administrativa': 'pendiente',
+      });
+      await montarVista(
+        tester,
+        VistaCatalogoAnimales(
+          animales: [animal],
+          soloRegistrosPendientesRevision: true,
+        ),
+      );
+      expect(
+        tester
+            .widgetList<FiltroEspecieListadoPatitas>(
+              find.byType(FiltroEspecieListadoPatitas),
+            )
+            .map((f) => f.etiqueta),
+        orderedEquals(['Todos', 'Perros', 'Gatos']),
+      );
+      expect(find.text('1 registro pendiente'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      for (final especie in ['Perros', 'Gatos']) {
+        await tester.tap(find.byKey(ValueKey('filtro_$especie')));
+        await tester.pumpAndSettle();
+        expect(find.text('Animal legado'), findsNothing);
+      }
+      await tester.tap(find.byKey(const ValueKey('filtro_Todos')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 registro pendiente'), findsOneWidget);
+      expect(find.text('Animal legado'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SEG-03 registros pendientes con pantalla estrecha y texto al 200 por ciento',
+    (tester) async {
+      final animal = AnimalModelo.desdeSupabase({
+        'id_animal': 'pendiente-accesible',
+        'nombre': 'Un nombre de animal bastante largo',
+        'especie': 'Gato',
+        'zona_habitual': 'Facultad de Informática y Electrónica',
+        'activo': true,
+        'revision_administrativa': 'pendiente',
+      });
+      await montarVista(
+        tester,
+        VistaCatalogoAnimales(
+          animales: [animal],
+          soloRegistrosPendientesRevision: true,
+        ),
+        tamano: const Size(320, 568),
+        escalaTexto: 2,
+      );
+      final detalle = find.byKey(
+        const ValueKey('detalle_registro_pendiente_pendiente-accesible'),
+      );
+      await tester.scrollUntilVisible(
+        detalle,
+        150,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(detalle, findsOneWidget);
+      expect(tester.getSize(detalle).height, greaterThanOrEqualTo(48));
+      expect(find.text('Un nombre de animal bastante largo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'SEG-02 recarga registros desde la barra y conserva los filtros',
+    (tester) async {
+      final proveedor = ProveedorAnimalesMemoria();
+      AnimalModelo animal(String id, String nombre, String especie) =>
+          AnimalModelo.desdeSupabase({
+            'id_animal': id,
+            'nombre': nombre,
+            'especie': especie,
+            'activo': true,
+            'revision_administrativa': 'pendiente',
+          });
+      proveedor.animales = [
+        animal('p-1', 'Michi', 'Gato'),
+        animal('p-2', 'Copito', 'Perro'),
+      ];
+      ServicioAnimales.configurarProveedorPrueba(proveedor);
+      addTearDown(ServicioAnimales.restaurarProveedor);
+      final perfil = PerfilUsuarioModelo(
+        idUsuario: '11111111-1111-4111-8111-111111111111',
+        idRol: RolUsuario.administrador.idRol,
+        rol: RolUsuario.administrador,
+        nombreCompleto: 'Prueba',
+        correo: 'prueba@espoch.edu.ec',
+        activo: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaReportesAnimales(
+            perfil: perfil,
+            soloRegistrosPendientesRevision: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final recargar = find.byKey(
+        const ValueKey('registros_pendientes_recargar'),
+      );
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: recargar),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Actualizar catálogo'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('filtro_Gatos')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('busqueda_catalogo')),
+        'Mi',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 registro pendiente'), findsOneWidget);
+      proveedor.animales = [
+        animal('p-3', 'Mimi', 'Gato'),
+        animal('p-4', 'Milo', 'Perro'),
+      ];
+      await tester.tap(recargar);
+      await tester.pumpAndSettle();
+      expect(find.text('Mimi'), findsOneWidget);
+      expect(find.text('Michi'), findsNothing);
+      expect(find.text('Milo'), findsNothing);
+      expect(find.text('1 registro pendiente'), findsOneWidget);
+      expect(find.text('Mi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Seguimiento: registros pendientes conservan criterio y filtros',
+    (tester) async {
+      final animales = [
+        AnimalModelo.desdeSupabase({
+          'id_animal': 'p-gato',
+          'nombre': 'Michi',
+          'especie': 'Gato',
+          'zona_habitual': 'Biblioteca',
+          'activo': true,
+          'revision_administrativa': 'pendiente',
+        }),
+        AnimalModelo.desdeSupabase({
+          'id_animal': 'p-perro',
+          'nombre': 'Copito',
+          'especie': 'Perro',
+          'activo': true,
+          'revision_administrativa': 'pendiente',
+        }),
+        AnimalModelo.desdeSupabase({
+          'id_animal': 'p-aprobado',
+          'nombre': 'Aprobado',
+          'especie': 'Perro',
+          'activo': true,
+          'revision_administrativa': 'aprobada',
+        }),
+        AnimalModelo.desdeSupabase({
+          'id_animal': 'p-archivado',
+          'nombre': 'Archivado',
+          'especie': 'Gato',
+          'activo': false,
+          'revision_administrativa': 'pendiente',
+        }),
+      ];
+      await montarVista(
+        tester,
+        VistaCatalogoAnimales(
+          animales: animales,
+          soloRegistrosPendientesRevision: true,
+        ),
+      );
+      expect(find.text('2 registros pendientes'), findsOneWidget);
+      expect(find.text('Aprobado'), findsNothing);
+      expect(find.text('Archivado'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('filtro_Gatos')));
+      await tester.pumpAndSettle();
+      expect(find.text('Michi'), findsOneWidget);
+      expect(find.text('Copito'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('busqueda_catalogo')),
+        'Biblioteca',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 registro pendiente'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('detalle_registro_pendiente_p-gato')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   final animalesR04 = [
     AnimalModelo.desdeSupabase({
       'id_animal': 'r04-activo',

@@ -182,10 +182,7 @@ class _PantallaReevaluacionesComportamientoState
       if (_estado != null && item.estado != _estado) return false;
       if (_especie != 'Todos' &&
           item.especie.trim().toLowerCase() != _especie.toLowerCase()) {
-        if (!(_especie == 'Otros' &&
-            !['perro', 'gato'].contains(item.especie.trim().toLowerCase()))) {
-          return false;
-        }
+        return false;
       }
       return texto.isEmpty || item.nombreAnimal.toLowerCase().contains(texto);
     }).toList();
@@ -564,16 +561,11 @@ class _PantallaReevaluacionesComportamientoState
     spacing: 7,
     runSpacing: 4,
     children: [
-      for (final opcion in const ['Todos', 'Perro', 'Gato', 'Otros'])
+      for (final (opcion, etiqueta) in EstiloListadoPatitas.opcionesEspecie)
         FiltroEspecieListadoPatitas(
           key: ValueKey('filtro_especie_reevaluacion_$opcion'),
           especie: opcion,
-          etiqueta: switch (opcion) {
-            'Perro' => 'Perros',
-            'Gato' => 'Gatos',
-            'Otros' => 'Otros',
-            _ => 'Todos',
-          },
+          etiqueta: etiqueta,
           seleccionado: _especie == opcion,
           alSeleccionar: (_) => setState(() => _especie = opcion),
         ),
