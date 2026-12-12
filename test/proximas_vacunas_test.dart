@@ -161,6 +161,108 @@ void main() {
     expect(dosis[2].vacunacion.esProgramada, isTrue);
   });
 
+  testWidgets('VIS-01: listado de vacunas legible en pantalla pequeña', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    proveedor.animales = [
+      _crearAnimalConVacunas(
+        id: 'can-largo',
+        nombre: 'Chocolate de la Facultad de Informática',
+        especie: 'Perro',
+        vacunaciones: [
+          {
+            'id_vacunacion': 'v-larga',
+            'nombre': 'Vacuna con nombre largo para una campaña de refuerzo',
+            'fecha_aplicacion': '2025-06-15',
+            'proxima_dosis': '2026-06-15',
+          },
+        ],
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: PantallaProximasVacunas(
+          perfil: _perfilPersonalAutorizado,
+          obtenerFechaActual: () => _fechaFijaPrueba,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final detalle = find.byKey(
+      const ValueKey('ver_detalle_proxima_vacuna_can-largo_v-larga'),
+    );
+    await tester.ensureVisible(detalle);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(detalle).height, greaterThanOrEqualTo(48));
+    expect(find.text('15 jun. 2026'), findsOneWidget);
+  });
+
+  testWidgets('VIS-04 vacunas con texto al 200 por ciento', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    proveedor.animales = [
+      _crearAnimalConVacunas(
+        id: 'can-largo',
+        nombre: 'Chocolate de la Facultad de Informática',
+        especie: 'Perro',
+        vacunaciones: [
+          {
+            'id_vacunacion': 'v-larga',
+            'nombre': 'Vacuna con nombre largo para una campaña de refuerzo',
+            'fecha_aplicacion': '2025-06-15',
+            'proxima_dosis': '2026-06-15',
+          },
+        ],
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: PantallaProximasVacunas(
+          perfil: _perfilPersonalAutorizado,
+          obtenerFechaActual: () => _fechaFijaPrueba,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final primero = find.byKey(const ValueKey('indicador_vacunas_hoy'));
+    final ultimo = find.byKey(const ValueKey('indicador_vacunas_atrasadas'));
+    expect(
+      tester.getTopLeft(ultimo).dy,
+      greaterThan(tester.getTopLeft(primero).dy),
+    );
+    expect(
+      tester.getTopLeft(ultimo).dx,
+      closeTo(tester.getTopLeft(primero).dx, 1),
+    );
+    expect(tester.takeException(), isNull);
+    final detalle = find.byKey(
+      const ValueKey('ver_detalle_proxima_vacuna_can-largo_v-larga'),
+    );
+    await tester.ensureVisible(detalle);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(detalle).height, greaterThanOrEqualTo(48));
+    expect(find.text('15 jun. 2026'), findsOneWidget);
+  });
+
   testWidgets(
     'V02: Muestra contadores exactos, múltiples vacunas por animal, búsqueda, filtros y estado vacío',
     (WidgetTester tester) async {
@@ -217,17 +319,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verifica contadores exactos en chips e indicadores: 1 Hoy, 1 Próximas, 1 Atrasadas, 3 Todas
-      expect(find.text('Todas (3)'), findsOneWidget);
-      expect(find.text('Hoy (1)'), findsOneWidget);
-      expect(find.text('Próximas (1)'), findsOneWidget);
-      expect(find.text('Atrasadas (1)'), findsOneWidget);
-
-      // Verifica que los filtros de estado estén en una sola fila horizontal desplazable
+      // Los indicadores son los únicos filtros de fecha, con contadores exactos.
+      for (final estado in ['hoy', 'proximas', 'atrasadas']) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('indicador_vacunas_$estado')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Todas · 3 dosis'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('fila_filtros_estado_vacuna')),
-        findsOneWidget,
+        findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('filtro_estado_vacuna_todas')),
+        findsNothing,
+      );
+      expect(find.text('🐶 Perros'), findsOneWidget);
+      expect(find.text('🐱 Gatos'), findsOneWidget);
+      expect(find.text('Sin sector registrado'), findsOneWidget);
 
       // Verifica formato legible en español en las tarjetas sin alterar el valor original de Supabase
       expect(find.text('15 jun. 2026'), findsOneWidget);
@@ -264,11 +377,26 @@ void main() {
         findsNothing,
       );
 
+      expect(find.text('Atrasadas · 1 dosis'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('indicador_vacunas_atrasadas')),
+          matching: find.byIcon(Icons.warning_amber_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('filtro_estado_vacuna_todas')),
+        findsOneWidget,
+      );
+
       // Volver a Todas
       await tester.tap(
         find.byKey(const ValueKey('filtro_estado_vacuna_todas')),
       );
       await tester.pumpAndSettle();
+
+      expect(find.text('Todas · 3 dosis'), findsOneWidget);
 
       // Filtro por especie: Gatos
       await tester.tap(

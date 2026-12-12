@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../componentes/componentes_listados_patitas.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
 import '../tema/tema_patitas.dart';
@@ -204,6 +205,7 @@ class _PantallaReevaluacionesComportamientoState
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (dialogo) => AlertDialog(
+        scrollable: true,
         title: const Text('Iniciar revisión'),
         content: Text(
           '¿Deseas iniciar la revisión de comportamiento de '
@@ -299,6 +301,7 @@ class _PantallaReevaluacionesComportamientoState
     final verFicha = await showDialog<bool>(
       context: context,
       builder: (dialogo) => AlertDialog(
+        scrollable: true,
         title: Text('Reevaluación de ${item.nombreAnimal}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -394,13 +397,7 @@ class _PantallaReevaluacionesComportamientoState
                 ),
               ),
             )
-          : Container(
-              decoration: const BoxDecoration(
-                image: DecorationImage(
-                  image: AssetImage('assets/imagenes/fondo_autenticacion.png'),
-                  fit: BoxFit.cover,
-                ),
-              ),
+          : FondoListadoPatitas(
               child: RefreshIndicator(
                 onRefresh:
                     widget.cargarReevaluaciones == null ||
@@ -409,7 +406,10 @@ class _PantallaReevaluacionesComportamientoState
                     ? () async {}
                     : _actualizar,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                   children: [
                     Center(
                       child: ConstrainedBox(
@@ -432,7 +432,10 @@ class _PantallaReevaluacionesComportamientoState
                             _buscador(),
                             const SizedBox(height: 12),
                             _filtrosEspecie(),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 10),
+                            if (_hayFuente && !_cargando && _error == null)
+                              _resumenResultados(),
+                            const SizedBox(height: 8),
                             if (_cargando)
                               const Padding(
                                 padding: EdgeInsets.all(30),
@@ -457,7 +460,7 @@ class _PantallaReevaluacionesComportamientoState
                             else
                               ..._filtrados.map(
                                 (item) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.only(bottom: 12),
                                   child: _tarjeta(item),
                                 ),
                               ),
@@ -490,364 +493,251 @@ class _PantallaReevaluacionesComportamientoState
     ),
   );
 
-  Widget _resumen() => Row(
-    children: [
-      for (final estado in EstadoReevaluacion.values) ...[
-        if (estado != EstadoReevaluacion.pendiente) const SizedBox(width: 8),
-        Expanded(
-          child: InkWell(
-            key: ValueKey('filtro_reevaluacion_${estado.name}'),
-            onTap: () => setState(() {
-              _estado = _estado == estado ? null : estado;
-            }),
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              height: 95,
-              decoration: BoxDecoration(
-                color: estado.fondo,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: _estado == estado ? estado.texto : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      estado == EstadoReevaluacion.enRevision
-                          ? 'Revisión'
-                          : estado.etiqueta,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: estado.texto,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _hayFuente && !_cargando && _error == null
-                        ? '${_registros.where((r) => r.estado == estado).length}'
-                        : '—',
-                    style: TextStyle(
-                      fontSize: 36,
-                      height: 1.1,
-                      fontWeight: FontWeight.w900,
-                      color: estado.texto,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  (Color, Color, Color, IconData) _estiloEstado(EstadoReevaluacion estado) =>
+      switch (estado) {
+        EstadoReevaluacion.pendiente => (
+          const Color(0xFFFFE6C5),
+          const Color(0xFFF0BC85),
+          const Color(0xFF8A4305),
+          Icons.schedule_rounded,
         ),
-      ],
+        EstadoReevaluacion.enRevision => (
+          const Color(0xFFC7E8F9),
+          const Color(0xFF8ECAE6),
+          const Color(0xFF0A4D8C),
+          Icons.fact_check_outlined,
+        ),
+        EstadoReevaluacion.resuelto => (
+          const Color(0xFFD8F3DC),
+          const Color(0xFF95D5B2),
+          const Color(0xFF0A6847),
+          Icons.check_circle_outline_rounded,
+        ),
+      };
+
+  Widget _resumen() => FilaIndicadoresListadoPatitas(
+    indicadores: [
+      for (final estado in EstadoReevaluacion.values) _indicador(estado),
     ],
   );
 
+  Widget _indicador(EstadoReevaluacion estado) {
+    final (fondo, borde, texto, icono) = _estiloEstado(estado);
+    return IndicadorResumenPatitas(
+      key: ValueKey('filtro_reevaluacion_${estado.name}'),
+      etiqueta: estado == EstadoReevaluacion.enRevision
+          ? 'Revisión'
+          : estado.etiqueta,
+      contador: _hayFuente && !_cargando && _error == null
+          ? _registros.where((r) => r.estado == estado).length
+          : null,
+      icono: icono,
+      colorFondo: fondo,
+      colorBorde: borde,
+      colorTexto: texto,
+      seleccionada: _estado == estado,
+      alPresionar: () => setState(() {
+        _estado = _estado == estado ? null : estado;
+      }),
+    );
+  }
+
   Widget _buscador() => TextField(
+    key: const ValueKey('buscar_reevaluacion'),
     controller: _controlBusqueda,
     onChanged: (valor) => setState(() => _busqueda = valor),
-    decoration: InputDecoration(
-      hintText: 'Buscar animal por nombre',
-      prefixIcon: const Icon(
-        Icons.search_rounded,
-        color: TemaPatitas.colorNaranjaPrimario,
-      ),
-      suffixIcon: _busqueda.isEmpty
+    decoration: EstiloListadoPatitas.buscador(
+      accionLimpiar: _busqueda.isEmpty
           ? null
           : IconButton(
+              tooltip: 'Limpiar búsqueda',
               onPressed: () => setState(() {
                 _controlBusqueda.clear();
                 _busqueda = '';
               }),
               icon: const Icon(Icons.close_rounded),
             ),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(30),
-        borderSide: const BorderSide(color: TemaPatitas.colorNaranjaPrimario),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(30),
-        borderSide: const BorderSide(
-          color: TemaPatitas.colorNaranjaPrimario,
-          width: 2,
-        ),
-      ),
     ),
   );
 
   Widget _filtrosEspecie() => Wrap(
     spacing: 7,
-    runSpacing: 7,
+    runSpacing: 4,
     children: [
       for (final opcion in const ['Todos', 'Perro', 'Gato', 'Otros'])
-        ChoiceChip(
-          label: Text(switch (opcion) {
-            'Perro' => '🐶 Perros',
-            'Gato' => '🐱 Gatos',
-            'Otros' => '🐾 Otros',
-            _ => '🐾 Todos',
-          }),
-          selected: _especie == opcion,
-          onSelected: (_) => setState(() => _especie = opcion),
-          selectedColor: TemaPatitas.colorNaranjaPrimario,
-          backgroundColor: const Color(0xFFFFF6E9),
-          labelStyle: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: _especie == opcion
-                ? Colors.white
-                : TemaPatitas.colorMarronOscuro,
+        FiltroEspecieListadoPatitas(
+          key: ValueKey('filtro_especie_reevaluacion_$opcion'),
+          especie: opcion,
+          etiqueta: switch (opcion) {
+            'Perro' => 'Perros',
+            'Gato' => 'Gatos',
+            'Otros' => 'Otros',
+            _ => 'Todos',
+          },
+          seleccionado: _especie == opcion,
+          alSeleccionar: (_) => setState(() => _especie = opcion),
+        ),
+    ],
+  );
+
+  Widget _resumenResultados() => Row(
+    children: [
+      Expanded(
+        child: Text(
+          '${_estado?.etiqueta ?? 'Todas'} · ${_filtrados.length} ${_filtrados.length == 1 ? 'registro' : 'registros'}',
+          key: const ValueKey('resumen_resultados_reevaluacion'),
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            color: TemaPatitas.colorMarronOscuro,
+            fontSize: 13,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          side: const BorderSide(color: Color(0xFFFFD2A8)),
-          visualDensity: VisualDensity.compact,
+        ),
+      ),
+      const SizedBox(width: 4),
+      if (_estado != null)
+        TextButton.icon(
+          key: const ValueKey('filtro_reevaluacion_todas'),
+          onPressed: _estado == null
+              ? null
+              : () => setState(() => _estado = null),
+          style: TextButton.styleFrom(
+            foregroundColor: TemaPatitas.colorMarronOscuro,
+            minimumSize: const Size(0, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          icon: const Icon(Icons.filter_alt_off_outlined, size: 17),
+          label: const Text('Ver todas'),
         ),
     ],
   );
 
   Widget _tarjeta(ResumenReevaluacion item) {
-    final estado = item.estado;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFFFBD8E)),
+    final (fondo, borde, texto, icono) = _estiloEstado(item.estado);
+    return TarjetaListadoPatitas(
+      key: ValueKey('tarjeta_reevaluacion_${item.id}'),
+      fotografia: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child:
+            item.urlFotografia != null && item.urlFotografia!.trim().isNotEmpty
+            ? Image.network(
+                item.urlFotografia!,
+                fit: BoxFit.cover,
+                errorBuilder: (contexto, error, traza) => _imagenSuplente(),
+              )
+            : _imagenSuplente(),
       ),
-      padding: const EdgeInsets.all(11),
-      child: Row(
+      nombre: item.nombreAnimal,
+      estado: InsigniaListadoPatitas(
+        etiqueta: item.estado.etiqueta,
+        fondo: fondo,
+        borde: borde,
+        texto: texto,
+        icono: icono,
+      ),
+      datos: [
+        const DatoListadoPatitas(
+          icono: Icons.pets_outlined,
+          colorIcono: TemaPatitas.colorMarronOscuro,
+          texto: 'Comportamiento',
+          destacado: true,
+        ),
+        DatoListadoPatitas(
+          icono: Icons.location_on_outlined,
+          colorIcono: EstiloListadoPatitas.naranja,
+          texto: item.zona.trim().isEmpty ? 'Sin sector registrado' : item.zona,
+        ),
+        DatoListadoPatitas(
+          icono: Icons.access_time_rounded,
+          colorIcono: texto,
+          texto: _fechaVisible(item.fecha),
+          destacado: true,
+        ),
+      ],
+      accion: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(
-              width: 83,
-              height: 76,
-              child:
-                  item.urlFotografia != null &&
-                      item.urlFotografia!.trim().isNotEmpty
-                  ? Image.network(
-                      item.urlFotografia!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (contexto, error, traza) =>
-                          _imagenSuplente(),
+          if (_puedeIniciar(item))
+            OutlinedButton.icon(
+              key: ValueKey('iniciar_reevaluacion_${item.id}'),
+              onPressed: _iniciandoReevaluacionId != null || _cargando
+                  ? null
+                  : () => _confirmarInicioRevision(item),
+              icon: _iniciandoReevaluacionId == item.id
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : _imagenSuplente(),
+                  : const Icon(Icons.play_arrow_rounded, size: 15),
+              label: Text(
+                _iniciandoReevaluacionId == item.id
+                    ? 'Iniciando...'
+                    : 'Iniciar revisión',
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFFE5F3FF),
+                foregroundColor: const Color(0xFF056BBE),
+                side: const BorderSide(color: Color(0xFF98CFFA)),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(0, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.nombreAnimal,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: TemaPatitas.colorMarronOscuro,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: estado.fondo,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Text(
-                        estado.etiqueta,
-                        style: TextStyle(
-                          fontSize: 9,
-                          color: estado.texto,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ],
+          if (_puedeResolverSinEvaluar(item))
+            OutlinedButton.icon(
+              key: ValueKey('resolver_sin_evaluar_${item.id}'),
+              onPressed:
+                  _resolviendoReevaluacionId != null ||
+                      _iniciandoReevaluacionId != null ||
+                      _cargando
+                  ? null
+                  : () => _resolverSinNuevaEvaluacion(item),
+              icon: _resolviendoReevaluacionId == item.id
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.fact_check_outlined, size: 15),
+              label: Text(
+                _resolviendoReevaluacionId == item.id
+                    ? 'Resolviendo...'
+                    : 'Resolver sin evaluar',
+              ),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFFE9F8EA),
+                foregroundColor: const Color(0xFF18732D),
+                side: const BorderSide(color: Color(0xFF91C69B)),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                 ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Comportamiento',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 12,
-                      color: TemaPatitas.colorNaranjaPrimario,
-                    ),
-                    const SizedBox(width: 2),
-                    Expanded(
-                      child: Text(
-                        item.zona,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                minimumSize: const Size(0, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.access_time_filled,
-                      size: 11,
-                      color: Color(0xFF189D57),
-                    ),
-                    const SizedBox(width: 3),
-                    Expanded(
-                      child: Text(
-                        _fechaVisible(item.fecha),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    if (_puedeIniciar(item))
-                      OutlinedButton.icon(
-                        key: ValueKey('iniciar_reevaluacion_${item.id}'),
-                        onPressed: _iniciandoReevaluacionId != null || _cargando
-                            ? null
-                            : () => _confirmarInicioRevision(item),
-                        icon: _iniciandoReevaluacionId == item.id
-                            ? const SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.play_arrow_rounded, size: 15),
-                        label: Text(
-                          _iniciandoReevaluacionId == item.id
-                              ? 'Iniciando...'
-                              : 'Iniciar revisión',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: const Color(0xFFE5F3FF),
-                          foregroundColor: const Color(0xFF056BBE),
-                          side: const BorderSide(color: Color(0xFF98CFFA)),
-                          textStyle: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          minimumSize: const Size(0, 28),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    if (_puedeResolverSinEvaluar(item))
-                      OutlinedButton.icon(
-                        key: ValueKey('resolver_sin_evaluar_${item.id}'),
-                        onPressed:
-                            _resolviendoReevaluacionId != null ||
-                                _iniciandoReevaluacionId != null ||
-                                _cargando
-                            ? null
-                            : () => _resolverSinNuevaEvaluacion(item),
-                        icon: _resolviendoReevaluacionId == item.id
-                            ? const SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.fact_check_outlined, size: 15),
-                        label: Text(
-                          _resolviendoReevaluacionId == item.id
-                              ? 'Resolviendo...'
-                              : 'Resolver sin evaluar',
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: const Color(0xFFE9F8EA),
-                          foregroundColor: const Color(0xFF18732D),
-                          side: const BorderSide(color: Color(0xFF91C69B)),
-                          textStyle: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          minimumSize: const Size(0, 28),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    InkWell(
-                      onTap: () => _abrirDetalle(item),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF0DF),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFFFD0A2)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.find_in_page_outlined,
-                              size: 15,
-                              color: TemaPatitas.colorNaranjaPrimario,
-                            ),
-                            SizedBox(width: 3),
-                            Text(
-                              'Ver detalle',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: TemaPatitas.colorMarronOscuro,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
+          BotonDetalleListadoPatitas(
+            claveBoton: ValueKey('ver_detalle_reevaluacion_${item.id}'),
+            alPresionar: () => _abrirDetalle(item),
           ),
         ],
       ),
@@ -913,6 +803,7 @@ class _DialogoJustificacionReevaluacionEstado
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Resolver sin nueva evaluación'),
       content: Form(
         key: _formulario,

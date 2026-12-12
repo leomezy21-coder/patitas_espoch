@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_animales_patitas.dart';
+import '../componentes/componentes_listados_patitas.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -183,9 +184,11 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
             ),
         ],
       ),
-      body: !_autorizado
-          ? _construirVistaNoAutorizada()
-          : _construirContenidoPrincipal(),
+      body: FondoListadoPatitas(
+        child: !_autorizado
+            ? _construirVistaNoAutorizada()
+            : _construirContenidoPrincipal(),
+      ),
     );
   }
 
@@ -244,7 +247,9 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
     return RefreshIndicator(
       onRefresh: _cargarAnimales,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           Center(
             child: ConstrainedBox(
@@ -268,14 +273,10 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
                   _construirFiltrosEspecie(),
                   const SizedBox(height: 10),
 
-                  // 4. Filtros por categoría de fecha (Todas, Hoy, Próximas, Atrasadas)
-                  _construirFiltrosCategoria(
-                    totalTodas: todas.length,
-                    totalHoy: totalHoy,
-                    totalProximas: totalProximas,
-                    totalAtrasadas: totalAtrasadas,
-                  ),
-                  const SizedBox(height: 16),
+                  // Los indicadores ya filtran por fecha; no duplicar controles.
+                  if (!_cargando && _error == null)
+                    _construirResumenResultados(filtradas.length),
+                  const SizedBox(height: 8),
 
                   // 5. Estado de carga, error o listado de tarjetas
                   if (_cargando)
@@ -323,45 +324,40 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
     required int totalProximas,
     required int totalAtrasadas,
   }) {
-    return Row(
-      children: [
-        Expanded(
-          child: _TarjetaIndicadorResumenVacuna(
-            key: const ValueKey('indicador_vacunas_hoy'),
-            etiqueta: 'HOY',
-            contador: _cargando || _error != null ? null : totalHoy,
-            colorFondo: const Color(0xFFD8F3DC),
-            colorBorde: const Color(0xFF95D5B2),
-            colorTexto: const Color(0xFF0A6847),
-            seleccionada: _estadoSeleccionado == EstadoProximaVacuna.hoy,
-            alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.hoy),
-          ),
+    return FilaIndicadoresListadoPatitas(
+      indicadores: [
+        IndicadorResumenPatitas(
+          key: const ValueKey('indicador_vacunas_hoy'),
+          etiqueta: 'Hoy',
+          icono: Icons.calendar_today_rounded,
+          contador: _cargando || _error != null ? null : totalHoy,
+          colorFondo: const Color(0xFFD8F3DC),
+          colorBorde: const Color(0xFF95D5B2),
+          colorTexto: const Color(0xFF0A6847),
+          seleccionada: _estadoSeleccionado == EstadoProximaVacuna.hoy,
+          alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.hoy),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _TarjetaIndicadorResumenVacuna(
-            key: const ValueKey('indicador_vacunas_proximas'),
-            etiqueta: 'Próximas',
-            contador: _cargando || _error != null ? null : totalProximas,
-            colorFondo: const Color(0xFFC7E8F9),
-            colorBorde: const Color(0xFF8ECAE6),
-            colorTexto: const Color(0xFF0A4D8C),
-            seleccionada: _estadoSeleccionado == EstadoProximaVacuna.proxima,
-            alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.proxima),
-          ),
+        IndicadorResumenPatitas(
+          key: const ValueKey('indicador_vacunas_proximas'),
+          etiqueta: 'Próximas',
+          icono: Icons.vaccines_outlined,
+          contador: _cargando || _error != null ? null : totalProximas,
+          colorFondo: const Color(0xFFC7E8F9),
+          colorBorde: const Color(0xFF8ECAE6),
+          colorTexto: const Color(0xFF0A4D8C),
+          seleccionada: _estadoSeleccionado == EstadoProximaVacuna.proxima,
+          alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.proxima),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _TarjetaIndicadorResumenVacuna(
-            key: const ValueKey('indicador_vacunas_atrasadas'),
-            etiqueta: 'Atrasadas',
-            contador: _cargando || _error != null ? null : totalAtrasadas,
-            colorFondo: const Color(0xFFFAD2D2),
-            colorBorde: const Color(0xFFF29C9C),
-            colorTexto: const Color(0xFF9E1515),
-            seleccionada: _estadoSeleccionado == EstadoProximaVacuna.atrasada,
-            alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.atrasada),
-          ),
+        IndicadorResumenPatitas(
+          key: const ValueKey('indicador_vacunas_atrasadas'),
+          etiqueta: 'Atrasadas',
+          icono: Icons.warning_amber_rounded,
+          contador: _cargando || _error != null ? null : totalAtrasadas,
+          colorFondo: const Color(0xFFFAD2D2),
+          colorBorde: const Color(0xFFF29C9C),
+          colorTexto: const Color(0xFF9E1515),
+          seleccionada: _estadoSeleccionado == EstadoProximaVacuna.atrasada,
+          alPresionar: () => _seleccionarEstado(EstadoProximaVacuna.atrasada),
         ),
       ],
     );
@@ -376,13 +372,8 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
           _busqueda = valor;
         });
       },
-      decoration: InputDecoration(
-        hintText: 'Buscar animal por nombre',
-        prefixIcon: const Icon(
-          Icons.search_rounded,
-          color: TemaPatitas.colorVerdeEsmeralda,
-        ),
-        suffixIcon: _busqueda.isEmpty
+      decoration: EstiloListadoPatitas.buscador(
+        accionLimpiar: _busqueda.isEmpty
             ? null
             : IconButton(
                 key: const ValueKey('limpiar_busqueda_proxima_vacuna'),
@@ -395,65 +386,22 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
                 },
                 icon: const Icon(Icons.close_rounded),
               ),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 12,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(24),
-          borderSide: const BorderSide(
-            color: TemaPatitas.colorVerdeEsmeralda,
-            width: 1.4,
-          ),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(24),
-          borderSide: const BorderSide(
-            color: TemaPatitas.colorVerdeEsmeralda,
-            width: 1.4,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(24),
-          borderSide: const BorderSide(
-            color: TemaPatitas.colorVerdeEsmeralda,
-            width: 2,
-          ),
-        ),
       ),
     );
   }
 
   Widget _construirFiltrosEspecie() {
-    final especies = _especiesDisponibles;
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 7,
+      runSpacing: 4,
       children: [
-        for (final especie in especies)
-          ChoiceChip(
+        for (final especie in _especiesDisponibles)
+          FiltroEspecieListadoPatitas(
             key: ValueKey('filtro_especie_vacuna_$especie'),
-            label: Text(_etiquetaEspecie(especie)),
-            selected: _especieSeleccionada == especie,
-            selectedColor: TemaPatitas.colorNaranjaPrimario,
-            backgroundColor: const Color(0xFFF3E4CE),
-            labelStyle: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: _especieSeleccionada == especie
-                  ? Colors.white
-                  : TemaPatitas.colorMarronOscuro,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: _especieSeleccionada == especie
-                    ? TemaPatitas.colorNaranjaPrimario
-                    : const Color(0xFFE5CFAF),
-              ),
-            ),
-            onSelected: (_) {
+            especie: especie,
+            etiqueta: _etiquetaEspecie(especie),
+            seleccionado: _especieSeleccionada == especie,
+            alSeleccionar: (_) {
               setState(() {
                 _especieSeleccionada = especie;
               });
@@ -463,86 +411,42 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
     );
   }
 
-  Widget _construirFiltrosCategoria({
-    required int totalTodas,
-    required int totalHoy,
-    required int totalProximas,
-    required int totalAtrasadas,
-  }) {
-    return SingleChildScrollView(
-      key: const ValueKey('fila_filtros_estado_vacuna'),
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          ChoiceChip(
+  Widget _construirResumenResultados(int cantidad) {
+    final etiqueta = switch (_estadoSeleccionado) {
+      EstadoProximaVacuna.hoy => 'Hoy',
+      EstadoProximaVacuna.proxima => 'Próximas',
+      EstadoProximaVacuna.atrasada => 'Atrasadas',
+      null => 'Todas',
+    };
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '$etiqueta · $cantidad dosis',
+            key: const ValueKey('resumen_resultados_vacunas'),
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              color: TemaPatitas.colorMarronOscuro,
+              fontSize: 13,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        if (_estadoSeleccionado != null)
+          TextButton.icon(
             key: const ValueKey('filtro_estado_vacuna_todas'),
-            label: Text('Todas ($totalTodas)'),
-            selected: _estadoSeleccionado == null,
-            selectedColor: TemaPatitas.colorMarronOscuro,
-            backgroundColor: Colors.white,
-            labelStyle: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: _estadoSeleccionado == null
-                  ? Colors.white
-                  : TemaPatitas.colorMarronOscuro,
+            onPressed: _estadoSeleccionado == null
+                ? null
+                : () => _seleccionarEstado(null),
+            style: TextButton.styleFrom(
+              foregroundColor: TemaPatitas.colorMarronOscuro,
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            onSelected: (_) {
-              setState(() {
-                _estadoSeleccionado = null;
-              });
-            },
+            icon: const Icon(Icons.filter_alt_off_outlined, size: 17),
+            label: const Text('Ver todas'),
           ),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            key: const ValueKey('filtro_estado_vacuna_hoy'),
-            label: Text('Hoy ($totalHoy)'),
-            selected: _estadoSeleccionado == EstadoProximaVacuna.hoy,
-            selectedColor: const Color(0xFF0A6847),
-            backgroundColor: const Color(0xFFE7F7EC),
-            labelStyle: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: _estadoSeleccionado == EstadoProximaVacuna.hoy
-                  ? Colors.white
-                  : const Color(0xFF0A6847),
-            ),
-            onSelected: (_) => _seleccionarEstado(EstadoProximaVacuna.hoy),
-          ),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            key: const ValueKey('filtro_estado_vacuna_proximas'),
-            label: Text('Próximas ($totalProximas)'),
-            selected: _estadoSeleccionado == EstadoProximaVacuna.proxima,
-            selectedColor: const Color(0xFF0A4D8C),
-            backgroundColor: const Color(0xFFE1F3FC),
-            labelStyle: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: _estadoSeleccionado == EstadoProximaVacuna.proxima
-                  ? Colors.white
-                  : const Color(0xFF0A4D8C),
-            ),
-            onSelected: (_) => _seleccionarEstado(EstadoProximaVacuna.proxima),
-          ),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            key: const ValueKey('filtro_estado_vacuna_atrasadas'),
-            label: Text('Atrasadas ($totalAtrasadas)'),
-            selected: _estadoSeleccionado == EstadoProximaVacuna.atrasada,
-            selectedColor: const Color(0xFF9E1515),
-            backgroundColor: const Color(0xFFFDE8E8),
-            labelStyle: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: _estadoSeleccionado == EstadoProximaVacuna.atrasada
-                  ? Colors.white
-                  : const Color(0xFF9E1515),
-            ),
-            onSelected: (_) => _seleccionarEstado(EstadoProximaVacuna.atrasada),
-          ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -626,77 +530,6 @@ class _PantallaProximasVacunasState extends State<PantallaProximasVacunas> {
   }
 }
 
-class _TarjetaIndicadorResumenVacuna extends StatelessWidget {
-  final String etiqueta;
-  final int? contador;
-  final Color colorFondo;
-  final Color colorBorde;
-  final Color colorTexto;
-  final bool seleccionada;
-  final VoidCallback alPresionar;
-
-  const _TarjetaIndicadorResumenVacuna({
-    super.key,
-    required this.etiqueta,
-    required this.contador,
-    required this.colorFondo,
-    required this.colorBorde,
-    required this.colorTexto,
-    required this.seleccionada,
-    required this.alPresionar,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: colorFondo,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: seleccionada ? colorTexto : colorBorde,
-          width: seleccionada ? 2.2 : 1.3,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: alPresionar,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 82),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  contador == null ? '—' : '$contador',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: colorTexto,
-                    height: 1.05,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  etiqueta,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: colorTexto,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _TarjetaProximaVacuna extends StatelessWidget {
   final DosisVacunaPendiente dosis;
   final VoidCallback alVerDetalle;
@@ -765,168 +598,52 @@ class _TarjetaProximaVacuna extends StatelessWidget {
       ),
     };
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDF8EE),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFEBD9C3), width: 1.3),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-        ],
+    final iconoEstado = switch (dosis.estado) {
+      EstadoProximaVacuna.hoy => Icons.calendar_today_rounded,
+      EstadoProximaVacuna.proxima => Icons.vaccines_outlined,
+      EstadoProximaVacuna.atrasada => Icons.warning_amber_rounded,
+    };
+
+    return TarjetaListadoPatitas(
+      fotografia: FotografiaAnimalPatitas(animal: animal),
+      nombre: textoAnimalVisible(animal.nombre),
+      estado: InsigniaListadoPatitas(
+        etiqueta: dosis.estado.etiquetaVisible,
+        fondo: colorFondoEstado,
+        borde: colorBordeEstado,
+        texto: colorTextoEstado,
+        icono: iconoEstado,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 64,
-                height: 64,
-                child: FotografiaAnimalPatitas(animal: animal),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            textoAnimalVisible(animal.nombre),
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w900,
-                              color: TemaPatitas.colorMarronOscuro,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorFondoEstado,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: colorBordeEstado),
-                          ),
-                          child: Text(
-                            dosis.estado.etiquetaVisible,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: colorTextoEstado,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Vacuna - ${vacuna.nombre}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: TemaPatitas.colorMarronOscuro,
-                      ),
-                    ),
-                    if (zona.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            size: 15,
-                            color: Color(0xFFD9383A),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              zona,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: TemaPatitas.colorTextoSecundario,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.calendar_today_rounded,
-                              size: 14,
-                              color: Color(0xFF0A4D8C),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              fechaProgramadaLegible,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: TemaPatitas.colorMarronOscuro,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (vacuna.esAplicada)
-                          Text(
-                            'Aplicada: $fechaAplicadaLegible',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: TemaPatitas.colorTextoSecundario,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+      datos: [
+        DatoListadoPatitas(
+          icono: Icons.vaccines_outlined,
+          colorIcono: TemaPatitas.colorMarronOscuro,
+          texto: 'Vacuna - ${vacuna.nombre}',
+          destacado: true,
+        ),
+        DatoListadoPatitas(
+          icono: Icons.location_on_outlined,
+          colorIcono: EstiloListadoPatitas.naranja,
+          texto: zona.isEmpty ? 'Sin sector registrado' : zona,
+        ),
+        DatoListadoPatitas(
+          icono: Icons.calendar_today_rounded,
+          colorIcono: colorTextoEstado,
+          texto: fechaProgramadaLegible,
+          destacado: true,
+        ),
+        if (vacuna.esAplicada)
+          DatoListadoPatitas(
+            icono: Icons.check_circle_outline_rounded,
+            colorIcono: TemaPatitas.colorVerdeEsmeralda,
+            texto: 'Aplicada: $fechaAplicadaLegible',
           ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              key: ValueKey(
-                'ver_detalle_proxima_vacuna_${animal.id}_${vacuna.id}',
-              ),
-              onPressed: alVerDetalle,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(136, 48),
-                backgroundColor: const Color(0xFFF3E4CE),
-                foregroundColor: TemaPatitas.colorMarronOscuro,
-                side: const BorderSide(color: Color(0xFFD6B993), width: 1.2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              icon: const Icon(Icons.find_in_page_outlined, size: 18),
-              label: const Text('Ver detalle'),
-            ),
-          ),
-        ],
+      ],
+      accion: BotonDetalleListadoPatitas(
+        claveBoton: ValueKey(
+          'ver_detalle_proxima_vacuna_${animal.id}_${vacuna.id}',
+        ),
+        alPresionar: alVerDetalle,
       ),
     );
   }
