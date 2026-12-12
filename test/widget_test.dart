@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patitas_espoch/main.dart';
+import 'package:patitas_espoch/componentes/centro_notificaciones_patitas.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_bienvenida.dart';
 import 'package:patitas_espoch/pantallas/pantalla_inicio_sesion.dart';
@@ -82,6 +83,41 @@ class ProveedorNotificacionesSimulado extends ProveedorNotificaciones {
     }
     _emitir();
     return actualizadas;
+  }
+
+  bool fallarEliminacion = false;
+
+  @override
+  Future<bool> eliminarNotificacionLeida(String id) async {
+    if (fallarEliminacion) {
+      throw StateError('Fallo simulado de eliminacion');
+    }
+    for (final item in _notificaciones) {
+      if (item['id_notificacion'] == id &&
+          item['leida'] == true &&
+          item['eliminada_en'] == null) {
+        item['eliminada_en'] = DateTime.utc(2026, 12, 12).toIso8601String();
+        _emitir();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<int> eliminarNotificacionesLeidas() async {
+    if (fallarEliminacion) {
+      throw StateError('Fallo simulado de eliminacion');
+    }
+    var retiradas = 0;
+    for (final item in _notificaciones) {
+      if (item['leida'] == true && item['eliminada_en'] == null) {
+        item['eliminada_en'] = DateTime.utc(2026, 12, 12).toIso8601String();
+        retiradas++;
+      }
+    }
+    if (retiradas > 0) _emitir();
+    return retiradas;
   }
 
   Future<void> liberar() async {
@@ -285,6 +321,51 @@ class ProveedorAutenticacionSimulado implements ProveedorAutenticacion {
   }
 }
 
+Finder _scrollNotificaciones() {
+  final compacto = find.byKey(const ValueKey('not_lista_compacta'));
+  final lista = compacto.evaluate().isNotEmpty
+      ? compacto
+      : find.byKey(const ValueKey('not_lista_tarjetas'));
+  return find.descendant(of: lista, matching: find.byType(Scrollable));
+}
+
+Future<void> _mostrarNotificacionPrueba(
+  WidgetTester tester,
+  Finder objetivo,
+  double delta,
+) async {
+  await tester.scrollUntilVisible(
+    objetivo,
+    delta,
+    scrollable: _scrollNotificaciones(),
+  );
+  // El ultimo desplazamiento puede requerir otro frame de layout.
+  await tester.pumpAndSettle();
+  await Scrollable.ensureVisible(tester.element(objetivo), alignment: 0.5);
+  await tester.pumpAndSettle();
+  expect(objetivo.hitTestable(), findsOneWidget);
+}
+
+Future<void> _abrirCentroNotificacionesPrueba(WidgetTester tester) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => const CentroNotificacionesPatitas(),
+            ),
+            child: const Text('Abrir centro de prueba'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Abrir centro de prueba'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() {
     ServicioAnimales.configurarProveedorPrueba(ProveedorAnimalesMemoria());
@@ -348,6 +429,272 @@ void main() {
     expect(await hora, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  test('NOT: filtra avisos retirados sin alterar datos ni contador', () async {
+    final proveedor = ProveedorNotificacionesSimulado(
+      notificacionesIniciales: [
+        {
+          'id_notificacion': 'pendiente',
+          'leida': false,
+          'titulo': 'Aviso nuevo',
+        },
+        {
+          'id_notificacion': 'leida',
+          'leida': true,
+          'eliminada_en': null,
+          'id_incidencia': 'incidencia-1',
+          'fecha_envio': '2026-12-12T12:00:00Z',
+        },
+        {
+          'id_notificacion': 'retirada',
+          'leida': true,
+          'eliminada_en': '2026-12-12T13:00:00Z',
+        },
+      ],
+    );
+    addTearDown(proveedor.liberar);
+    ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+    final visibles =
+        await ServicioNotificaciones.escucharNotificacionesPropias().first;
+    expect(visibles.map((fila) => fila['id_notificacion']), [
+      'pendiente',
+      'leida',
+    ]);
+    expect(visibles.last['id_incidencia'], 'incidencia-1');
+    expect(visibles.last['fecha_envio'], '2026-12-12T12:00:00Z');
+    expect(await ServicioNotificaciones.escucharCantidadNoLeidas().first, 1);
+    expect(proveedor.notificaciones, hasLength(3));
+  });
+
+  test('NOT: retiradas individuales y masivas se reflejan en el flujo y conservan no leidas', () async {
+    final proveedor = ProveedorNotificacionesSimulado(
+      notificacionesIniciales: [
+        {'id_notificacion': 'a', 'leida': true},
+        {'id_notificacion': 'b', 'leida': true},
+        {'id_notificacion': 'c', 'leida': false},
+      ],
+    );
+    addTearDown(proveedor.liberar);
+    ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+    final flujo = StreamIterator(
+      ServicioNotificaciones.escucharNotificacionesPropias(),
+    );
+    addTearDown(flujo.cancel);
+    expect(await flujo.moveNext(), isTrue);
+    expect(flujo.current, hasLength(3));
+    final siguiente = flujo.moveNext();
+    // Permitir que el async* del doble se suscriba al flujo de cambios.
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      await ServicioNotificaciones.eliminarNotificacionLeida('c'),
+      isFalse,
+    );
+    expect(await ServicioNotificaciones.eliminarNotificacionLeida('a'), isTrue);
+    expect(await siguiente, isTrue);
+    expect(flujo.current.map((fila) => fila['id_notificacion']), ['b', 'c']);
+    expect(
+      await ServicioNotificaciones.eliminarNotificacionLeida('a'),
+      isFalse,
+    );
+    final despuesDeLimpiar = flujo.moveNext();
+    expect(await ServicioNotificaciones.eliminarNotificacionesLeidas(), 1);
+    expect(await despuesDeLimpiar, isTrue);
+    expect(flujo.current.single['id_notificacion'], 'c');
+    expect(await ServicioNotificaciones.eliminarNotificacionesLeidas(), 0);
+    expect(await ServicioNotificaciones.escucharCantidadNoLeidas().first, 1);
+    final nuevaConsulta =
+        await ServicioNotificaciones.escucharNotificacionesPropias().first;
+    expect(nuevaConsulta.single['id_notificacion'], 'c');
+    expect(proveedor.notificaciones, hasLength(3));
+    expect(proveedor.notificaciones.last['eliminada_en'], isNull);
+  });
+
+  test('NOT: errores de eliminacion se propagan sin ocultar avisos', () async {
+    final proveedor = ProveedorNotificacionesSimulado(
+      notificacionesIniciales: [
+        {'id_notificacion': 'a', 'leida': true},
+      ],
+    )..fallarEliminacion = true;
+    addTearDown(proveedor.liberar);
+    ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+    await expectLater(
+      ServicioNotificaciones.eliminarNotificacionLeida('a'),
+      throwsStateError,
+    );
+    await expectLater(
+      ServicioNotificaciones.eliminarNotificacionesLeidas(),
+      throwsStateError,
+    );
+    final visibles =
+        await ServicioNotificaciones.escucharNotificacionesPropias().first;
+    expect(visibles.single['id_notificacion'], 'a');
+    expect(visibles.single['eliminada_en'], isNull);
+  });
+
+  testWidgets(
+    'NOT: filtros, cancelacion y retiro individual y masivo conservan no leidas',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(440, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final proveedor = ProveedorNotificacionesSimulado(
+        notificacionesIniciales: [
+          {
+            'id_notificacion': 'a',
+            'titulo': 'Incidencia nueva',
+            'mensaje': 'Sin leer',
+            'leida': false,
+          },
+          {
+            'id_notificacion': 'b',
+            'titulo': 'Aviso antiguo',
+            'mensaje': 'Leído',
+            'leida': true,
+          },
+          {'id_notificacion': 'c', 'titulo': 'Otro aviso leído', 'leida': true},
+          {
+            'id_notificacion': 'd',
+            'titulo': 'Aviso retirado',
+            'leida': true,
+            'eliminada_en': '2026-12-12T12:00:00Z',
+          },
+        ],
+      );
+      addTearDown(proveedor.liberar);
+      ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+      await _abrirCentroNotificacionesPrueba(tester);
+      expect(find.text('Todas (3)'), findsOneWidget);
+      expect(find.text('Tienes 1 notificación sin leer'), findsOneWidget);
+      await tester.tap(find.text('No leídas (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Incidencia nueva'), findsOneWidget);
+      expect(find.byKey(const ValueKey('not_eliminar_a')), findsNothing);
+      expect(find.text('Aviso antiguo'), findsNothing);
+      await tester.tap(find.text('Leídas (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Incidencia nueva'), findsNothing);
+      final papelera = find.byKey(const ValueKey('not_eliminar_b'));
+      await _mostrarNotificacionPrueba(tester, papelera, 150);
+      await tester.tap(papelera);
+      await tester.pumpAndSettle();
+      expect(find.text('¿Eliminar esta notificación?'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(proveedor.notificaciones[1]['eliminada_en'], isNull);
+      await tester.tap(papelera);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+      expect(proveedor.notificaciones[1]['eliminada_en'], isNotNull);
+      expect(find.text('Aviso antiguo'), findsNothing);
+      expect(find.text('Leídas (1)'), findsOneWidget);
+      await tester.tap(find.text('Eliminar notificaciones leídas'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Eliminar notificaciones leídas?'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(proveedor.notificaciones[2]['eliminada_en'], isNull);
+      await tester.tap(find.text('Eliminar notificaciones leídas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+      expect(proveedor.notificaciones[0]['eliminada_en'], isNull);
+      expect(proveedor.notificaciones[2]['eliminada_en'], isNotNull);
+      expect(find.text('No tienes notificaciones leídas'), findsOneWidget);
+      await tester.tap(find.text('Todas (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Incidencia nueva'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('not_marcar_a')));
+      await tester.pumpAndSettle();
+      expect(proveedor.notificaciones[0]['leida'], isTrue);
+      await tester.tap(find.text('Eliminar notificaciones leídas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+      expect(find.text('¡Estás al día!'), findsOneWidget);
+      expect(proveedor.notificaciones, hasLength(4));
+      await tester.tap(find.widgetWithText(FilledButton, 'Cerrar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Abrir centro de prueba'));
+      await tester.pumpAndSettle();
+      expect(find.text('¡Estás al día!'), findsOneWidget);
+    },
+  );
+
+  testWidgets('NOT: error al retirar conserva aviso y permite reintentar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final proveedor = ProveedorNotificacionesSimulado(
+      notificacionesIniciales: [
+        {'id_notificacion': 'a', 'titulo': 'Aviso leído', 'leida': true},
+      ],
+    )..fallarEliminacion = true;
+    addTearDown(proveedor.liberar);
+    ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+    await _abrirCentroNotificacionesPrueba(tester);
+    await tester.tap(find.text('Eliminar notificaciones leídas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('No se pudo completar la operación'),
+      findsOneWidget,
+    );
+    expect(find.text('Aviso leído'), findsOneWidget);
+    expect(proveedor.notificaciones.single['eliminada_en'], isNull);
+    proveedor.fallarEliminacion = false;
+    await tester.tap(find.text('Actualizar lista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar notificaciones leídas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('¡Estás al día!'), findsOneWidget);
+  });
+
+  testWidgets(
+    'NOT: centro y confirmacion accesibles a 320x568 con texto ampliado',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final proveedor = ProveedorNotificacionesSimulado(
+        notificacionesIniciales: [
+          {
+            'id_notificacion': 'a',
+            'titulo': 'Aviso administrativo con un título extenso',
+            'mensaje': 'Información institucional de prueba.',
+            'leida': true,
+          },
+        ],
+      );
+      addTearDown(proveedor.liberar);
+      ServicioNotificaciones.configurarProveedorPrueba(proveedor);
+      await _abrirCentroNotificacionesPrueba(tester);
+      final eliminar = find.text('Eliminar notificaciones leídas');
+      await _mostrarNotificacionPrueba(tester, eliminar, 120);
+      expect(tester.takeException(), isNull);
+      await tester.tap(eliminar);
+      await tester.pumpAndSettle();
+      expect(find.text('¿Eliminar notificaciones leídas?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      final papelera = find.byKey(const ValueKey('not_eliminar_a'));
+      await _mostrarNotificacionPrueba(tester, papelera, 120);
+      expect(tester.getSize(papelera).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+      expect(proveedor.notificaciones.single['eliminada_en'], isNull);
+    },
+  );
 
   testWidgets(
     'Verifica que la pantalla de bienvenida cargue correctamente sin sesión',
@@ -1175,10 +1522,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Notificaciones'), findsOneWidget);
-      expect(find.text('Incidencia reportada en FIE'), findsOneWidget);
-      expect(find.text('Vacunación actualizada'), findsOneWidget);
-      expect(find.text('Registro revisado'), findsOneWidget);
-      expect(find.text('Aviso leído anteriormente'), findsOneWidget);
+      for (final titulo in [
+        'Incidencia reportada en FIE',
+        'Vacunación actualizada',
+        'Registro revisado',
+        'Aviso leído anteriormente',
+      ]) {
+        await _mostrarNotificacionPrueba(tester, find.text(titulo), 150);
+        expect(find.text(titulo), findsOneWidget);
+      }
+      await _mostrarNotificacionPrueba(
+        tester,
+        find.text('Incidencia reportada en FIE'),
+        -150,
+      );
 
       // 3. Marcado individual como leído al pulsar una notificación no leída
       await tester.tap(find.text('Incidencia reportada en FIE'));
@@ -1193,9 +1550,12 @@ void main() {
       );
 
       // 4. Marcado de todas las notificaciones como leídas y desaparición del contador
-      await tester.tap(
-        find.widgetWithText(TextButton, 'Marcar todas como leídas'),
+      final marcarTodas = find.widgetWithText(
+        TextButton,
+        'Marcar todas como leídas',
       );
+      await _mostrarNotificacionPrueba(tester, marcarTodas, -150);
+      await tester.tap(marcarTodas);
       await tester.pumpAndSettle();
 
       expect(proveedorNotificaciones.llamadasMarcarTodas, 1);
@@ -1213,7 +1573,9 @@ void main() {
       );
 
       // Cerrar el diálogo del centro de notificaciones
-      await tester.tap(find.widgetWithText(FilledButton, 'Cerrar'));
+      final cerrarCentro = find.widgetWithText(FilledButton, 'Cerrar');
+      await _mostrarNotificacionPrueba(tester, cerrarCentro, -150);
+      await tester.tap(cerrarCentro);
       await tester.pumpAndSettle();
       expect(find.text('Incidencia reportada en FIE'), findsNothing);
     },

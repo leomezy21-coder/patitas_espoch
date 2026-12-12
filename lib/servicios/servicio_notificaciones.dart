@@ -85,12 +85,17 @@ class AvisoPushIncidencia {
 abstract class ProveedorNotificaciones {
   const ProveedorNotificaciones();
 
+  // Flujo de filas propias, incluidas las retiradas, para recibir sus UPDATE.
   Stream<List<Map<String, dynamic>>> escucharNotificacionesPropias();
 
   Stream<int> escucharCantidadNoLeidas() {
     return escucharNotificacionesPropias().map(
       (notificaciones) => notificaciones
-          .where((notificacion) => notificacion['leida'] == false)
+          .where(
+            (notificacion) =>
+                notificacion['eliminada_en'] == null &&
+                notificacion['leida'] == false,
+          )
           .length,
     );
   }
@@ -98,6 +103,12 @@ abstract class ProveedorNotificaciones {
   Future<bool> marcarComoLeida(String id);
 
   Future<int> marcarTodasComoLeidas();
+
+  /// Retira una notificacion leida mediante la RPC del servidor.
+  Future<bool> eliminarNotificacionLeida(String id);
+
+  /// Retira todas las notificaciones propias leidas; devuelve filas afectadas.
+  Future<int> eliminarNotificacionesLeidas();
 
   /// Registra o actualiza en `public.dispositivos_fcm` el Firebase Installation ID (FID)
   /// del dispositivo actual para el usuario autenticado (`auth.uid()`).
@@ -154,10 +165,9 @@ class ProveedorMensajeriaFcmFirebase implements ProveedorMensajeriaFcm {
       FirebaseMessaging.onMessage.map(AvisoPushIncidencia.desdeRemoteMessage);
 
   @override
-  Stream<AvisoPushIncidencia> get onMessageOpenedApp =>
-      FirebaseMessaging.onMessageOpenedApp.map(
-        AvisoPushIncidencia.desdeRemoteMessage,
-      );
+  Stream<AvisoPushIncidencia> get onMessageOpenedApp => FirebaseMessaging
+      .onMessageOpenedApp
+      .map(AvisoPushIncidencia.desdeRemoteMessage);
 
   @override
   Future<bool> solicitarPermiso() async {
@@ -204,7 +214,7 @@ class ServicioNotificaciones {
   static StreamSubscription<String>? _suscripcionOnUnregistered;
   static StreamSubscription<AvisoPushIncidencia>? _suscripcionOnMessage;
   static StreamSubscription<AvisoPushIncidencia>?
-      _suscripcionOnMessageOpenedApp;
+  _suscripcionOnMessageOpenedApp;
 
   static PerfilUsuarioModelo? _perfilVinculado;
   static String? _ultimoFidRecibido;
@@ -341,46 +351,40 @@ class ServicioNotificaciones {
   static Future<void> inicializarListenersFcm() async {
     if (!_mensajeriaDisponible) return;
 
-    _suscripcionOnRegistered ??= _mensajeria.onRegistered.listen(
-      (String fid) {
-        final limpio = fid.trim();
-        if (limpio.isEmpty) return;
-        _ultimoFidRecibido = limpio;
-        unawaited(_sincronizarFidActualConServidor());
-      },
-      onError: (_) {},
-    );
+    _suscripcionOnRegistered ??= _mensajeria.onRegistered.listen((String fid) {
+      final limpio = fid.trim();
+      if (limpio.isEmpty) return;
+      _ultimoFidRecibido = limpio;
+      unawaited(_sincronizarFidActualConServidor());
+    }, onError: (_) {});
 
-    _suscripcionOnUnregistered ??= _mensajeria.onUnregistered.listen(
-      (String fid) {
-        final limpio = fid.trim();
-        if (_ultimoFidRecibido == limpio) {
-          _ultimoFidRecibido = null;
-        }
-        _ultimoFidSincronizado = null;
-        _idUsuarioSincronizado = null;
-      },
-      onError: (_) {},
-    );
+    _suscripcionOnUnregistered ??= _mensajeria.onUnregistered.listen((
+      String fid,
+    ) {
+      final limpio = fid.trim();
+      if (_ultimoFidRecibido == limpio) {
+        _ultimoFidRecibido = null;
+      }
+      _ultimoFidSincronizado = null;
+      _idUsuarioSincronizado = null;
+    }, onError: (_) {});
 
-    _suscripcionOnMessage ??= _mensajeria.onMessage.listen(
-      (AvisoPushIncidencia aviso) {
-        final clave = aviso.claveDeduplicacion;
-        if (!_clavesPrimerPlanoProcesadas.add(clave)) return;
-        ServicioIncidencias.notificarCambio();
-        if (!_controladorPrimerPlano.isClosed) {
-          _controladorPrimerPlano.add(aviso);
-        }
-      },
-      onError: (_) {},
-    );
+    _suscripcionOnMessage ??= _mensajeria.onMessage.listen((
+      AvisoPushIncidencia aviso,
+    ) {
+      final clave = aviso.claveDeduplicacion;
+      if (!_clavesPrimerPlanoProcesadas.add(clave)) return;
+      ServicioIncidencias.notificarCambio();
+      if (!_controladorPrimerPlano.isClosed) {
+        _controladorPrimerPlano.add(aviso);
+      }
+    }, onError: (_) {});
 
-    _suscripcionOnMessageOpenedApp ??= _mensajeria.onMessageOpenedApp.listen(
-      (AvisoPushIncidencia aviso) {
-        _emitirAperturaNoDuplicada(aviso);
-      },
-      onError: (_) {},
-    );
+    _suscripcionOnMessageOpenedApp ??= _mensajeria.onMessageOpenedApp.listen((
+      AvisoPushIncidencia aviso,
+    ) {
+      _emitirAperturaNoDuplicada(aviso);
+    }, onError: (_) {});
   }
 
   static void _emitirAperturaNoDuplicada(AvisoPushIncidencia aviso) {
@@ -562,7 +566,11 @@ class ServicioNotificaciones {
 
   // Escucha las notificaciones del usuario autenticado.
   static Stream<List<Map<String, dynamic>>> escucharNotificacionesPropias() {
-    return _proveedor.escucharNotificacionesPropias();
+    // No filtrar eliminada_en en la suscripcion Realtime: el UPDATE que retira
+    // un aviso debe llegar al cliente para que desaparezca de la lista.
+    return _proveedor.escucharNotificacionesPropias().map(
+      (filas) => filas.where((fila) => fila['eliminada_en'] == null).toList(),
+    );
   }
 
   // Cuenta los avisos que todavía no se han leído.
@@ -579,6 +587,122 @@ class ServicioNotificaciones {
   static Future<int> marcarTodasComoLeidas() {
     return _proveedor.marcarTodasComoLeidas();
   }
+
+  static Future<bool> eliminarNotificacionLeida(String id) {
+    return _proveedor.eliminarNotificacionLeida(id);
+  }
+
+  static Future<int> eliminarNotificacionesLeidas() {
+    return _proveedor.eliminarNotificacionesLeidas();
+  }
+}
+
+/// Recorre todas las paginas visibles con un cursor estable, no con offsets.
+/// Una pagina corta no implica fin: el servidor puede imponer su propio limite.
+@visibleForTesting
+Future<List<Map<String, dynamic>>> cargarNotificacionesPorPaginas(
+  Future<List<Map<String, dynamic>>> Function(String? cursor) consultar,
+) async {
+  final filas = <Map<String, dynamic>>[];
+  String? cursor;
+  while (true) {
+    final pagina = await consultar(cursor);
+    if (pagina.isEmpty) break;
+    for (final fila in pagina) {
+      final id = fila['id_notificacion'];
+      if (id is! String ||
+          id.isEmpty ||
+          (cursor != null && id.compareTo(cursor) <= 0)) {
+        throw StateError('La consulta de notificaciones no avanzo.');
+      }
+      cursor = id;
+      if (fila['eliminada_en'] == null) filas.add(fila);
+    }
+  }
+  DateTime? fecha(Map<String, dynamic> fila) =>
+      DateTime.tryParse(fila['fecha_envio']?.toString() ?? '');
+  filas.sort((a, b) {
+    final fa = fecha(a);
+    final fb = fecha(b);
+    if (fa == null && fb != null) return 1;
+    if (fa != null && fb == null) return -1;
+    final orden = fa != null && fb != null ? fb.compareTo(fa) : 0;
+    return orden != 0
+        ? orden
+        : (a['id_notificacion'] as String).compareTo(
+            b['id_notificacion'] as String,
+          );
+  });
+  return filas;
+}
+
+/// Agrupa una rafaga de eventos (p. ej. marcado masivo) sin perder el ultimo.
+/// Cada emision es una consulta completa de los avisos visibles, no el cache
+/// potencialmente limitado de Realtime. Los errores se propagan al consumidor.
+@visibleForTesting
+Stream<List<Map<String, dynamic>>> actualizarNotificacionesPorEventos(
+  Stream<List<Map<String, dynamic>>> eventos,
+  Future<List<Map<String, dynamic>>> Function() consultar, {
+  Duration espera = const Duration(milliseconds: 150),
+}) {
+  late StreamController<List<Map<String, dynamic>>> controlador;
+  StreamSubscription<List<Map<String, dynamic>>>? suscripcion;
+  Timer? temporizador;
+  var cancelado = false;
+  var consultando = false;
+  var pendiente = false;
+  var origenCerrado = false;
+
+  void cerrarSiTermino() {
+    if (origenCerrado && !consultando && !pendiente && !cancelado) {
+      unawaited(controlador.close());
+    }
+  }
+
+  Future<void> consultarPendiente() async {
+    temporizador = null;
+    if (cancelado || consultando || !pendiente) return;
+    consultando = true;
+    pendiente = false;
+    try {
+      final filas = await consultar();
+      if (!cancelado) controlador.add(filas);
+    } catch (error, traza) {
+      if (!cancelado) controlador.addError(error, traza);
+    } finally {
+      consultando = false;
+      if (!cancelado && pendiente) {
+        temporizador = Timer(espera, () => unawaited(consultarPendiente()));
+      }
+      cerrarSiTermino();
+    }
+  }
+
+  controlador = StreamController<List<Map<String, dynamic>>>(
+    onListen: () {
+      suscripcion = eventos.listen(
+        (_) {
+          pendiente = true;
+          if (!consultando && temporizador == null) {
+            temporizador = Timer(espera, () => unawaited(consultarPendiente()));
+          }
+        },
+        onError: (Object error, StackTrace traza) {
+          if (!cancelado) controlador.addError(error, traza);
+        },
+        onDone: () {
+          origenCerrado = true;
+          cerrarSiTermino();
+        },
+      );
+    },
+    onCancel: () async {
+      cancelado = true;
+      temporizador?.cancel();
+      await suscripcion?.cancel();
+    },
+  );
+  return controlador.stream;
 }
 
 class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
@@ -612,11 +736,38 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
       return Stream.value(<Map<String, dynamic>>[]);
     }
 
-    return _cliente
+    final idUsuario = usuario.id;
+    final cambios = _cliente
         .from('notificaciones')
         .stream(primaryKey: ['id_notificacion'])
-        .eq('id_usuario', usuario.id)
-        .order('fecha_envio', ascending: false);
+        .eq('id_usuario', idUsuario)
+        .limit(1);
+    // La suscripcion solo invalida la consulta. No filtrar eliminada_en
+    // aqui: necesitamos recibir tambien la actualizacion de una retirada.
+    return actualizarNotificacionesPorEventos(cambios, () async {
+      return cargarNotificacionesPorPaginas((cursor) async {
+        if (_cliente.auth.currentUser?.id != idUsuario) {
+          throw StateError('La sesion de notificaciones ha cambiado.');
+        }
+        var consulta = _cliente
+            .from('notificaciones')
+            .select(
+              'id_notificacion,id_usuario,id_incidencia,id_avistamiento,titulo,mensaje,leida,estado_envio,fecha_envio,eliminada_en',
+            )
+            .eq('id_usuario', idUsuario)
+            .isFilter('eliminada_en', null);
+        if (cursor != null) {
+          consulta = consulta.gt('id_notificacion', cursor);
+        }
+        final filas = await consulta
+            .order('id_notificacion', ascending: true)
+            .limit(200);
+        if (_cliente.auth.currentUser?.id != idUsuario) {
+          throw StateError('La sesion de notificaciones ha cambiado.');
+        }
+        return filas;
+      });
+    });
   }
 
   @override
@@ -634,6 +785,32 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
     final resultado = await _cliente.rpc('patitas_marcar_todas_leidas');
 
     return (resultado as num).toInt();
+  }
+
+  @override
+  Future<bool> eliminarNotificacionLeida(String id) async {
+    final idLimpio = id.trim();
+    if (!_tieneSesionActiva || idLimpio.isEmpty) return false;
+    final resultado = await _cliente.rpc(
+      'patitas_eliminar_notificacion_leida',
+      params: {'p_id_notificacion': idLimpio},
+    );
+    if (resultado is! bool) {
+      throw StateError('Respuesta inesperada al retirar la notificacion.');
+    }
+    return resultado;
+  }
+
+  @override
+  Future<int> eliminarNotificacionesLeidas() async {
+    if (!_tieneSesionActiva) return 0;
+    final resultado = await _cliente.rpc(
+      'patitas_eliminar_notificaciones_leidas',
+    );
+    if (resultado is! int || resultado < 0) {
+      throw StateError('Respuesta inesperada al retirar las notificaciones.');
+    }
+    return resultado;
   }
 
   @override
