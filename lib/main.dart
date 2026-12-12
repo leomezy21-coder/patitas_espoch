@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 //notificaciones push
 import 'package:firebase_core/firebase_core.dart';
@@ -155,6 +156,9 @@ class _AplicacionPatitasEspochEstado extends State<AplicacionPatitasEspoch> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Patitas ESPOCH',
+      locale: const Locale('es', 'EC'),
+      supportedLocales: const [Locale('es', 'EC'), Locale('es')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       navigatorKey: _llaveNavegador,
       scaffoldMessengerKey: _llaveMensajero,
       debugShowCheckedModeBanner: false,

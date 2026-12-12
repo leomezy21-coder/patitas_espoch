@@ -123,6 +123,7 @@ Future<void> completar(WidgetTester tester, {bool conUbicacion = true}) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('Canela · PAT-prueba').last);
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const Key('avistamiento_galeria')));
   await tester.tap(find.byKey(const Key('avistamiento_galeria')));
   await tester.pumpAndSettle();
   if (conUbicacion) {
@@ -292,7 +293,7 @@ void main() {
 
       // La fecha debe continuar habilitada.
       final fecha = tester.widget<ListTile>(
-        find.widgetWithText(ListTile, 'Fecha y hora del avistamiento'),
+        find.byKey(const Key('avistamiento_fecha')),
       );
 
       expect(fecha.onTap, isNotNull);
@@ -424,6 +425,83 @@ void main() {
       expect(ubicacion.llamadasObtenerPosicion, 0);
     },
   );
+  testWidgets(
+    'COM: formulario de avistamiento adaptable sin solicitar GPS al abrir',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(2)),
+              child: PantallaRegistroAvistamiento(
+                perfil: perfil,
+                seleccionarFotografia: (_) async => foto,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Animal avistado'), findsOneWidget);
+      expect(find.text('Evidencia fotográfica'), findsOneWidget);
+      expect(find.text('Ubicación aún no capturada.'), findsOneWidget);
+      final galeria = find.byKey(const Key('avistamiento_galeria'));
+      await tester.ensureVisible(galeria);
+      expect(tester.getSize(galeria).height, greaterThanOrEqualTo(48));
+      final guardar = find.byKey(const Key('avistamiento_guardar'));
+      await tester.ensureVisible(guardar);
+      expect(tester.getSize(guardar).height, greaterThanOrEqualTo(48));
+      expect(ubicacion.llamadasObtenerPosicion, 0);
+      expect(avistamientos.solicitudes, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('COM: revision de avistamiento legible y cancelable', (
+    tester,
+  ) async {
+    await abrir(tester);
+    await completar(tester);
+    await revisar(tester);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    final dialogo = find.byType(AlertDialog);
+    expect(find.text('Confirmar avistamiento'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialogo,
+        matching: find.text('Ubicación del reporte'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialogo, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const Key('avistamiento_confirmar_guardar')))
+          .height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(avistamientos.solicitudes, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Corregir'));
+    await tester.pumpAndSettle();
+    expect(avistamientos.solicitudes, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Corregir confirmacion no envia el reporte', (tester) async {
     await abrir(tester);
     await completar(tester);
@@ -506,6 +584,7 @@ void main() {
       );
       await tester.tap(find.text('Completar'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('avistamiento_galeria')));
       await tester.tap(find.byKey(const Key('avistamiento_galeria')));
       await tester.pumpAndSettle();
       await revisar(tester);
@@ -514,6 +593,109 @@ void main() {
       expect(avistamientos.solicitudes.single.id, 'pendiente');
       expect(avistamientos.solicitudes.single.fecha, pendiente.fecha.toLocal());
       expect(ubicacion.llamadasObtenerPosicion, 0);
+    },
+  );
+  testWidgets(
+    'COM: Inicio muestra tres reportes y expande los cinco consultados',
+    (tester) async {
+      avistamientos.reportes = [
+        for (var i = 1; i <= 6; i++) reporte('com$i', i),
+      ];
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AvistamientosRecientes(
+                perfil: perfil,
+                estiloInicio: true,
+                maximoVisible: 3,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('avistamiento_com1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_com3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_com4')), findsNothing);
+      expect(find.text('Sin sector registrado'), findsNWidgets(3));
+      expect(find.textContaining('-1.65480'), findsNothing);
+      final alternar = find.byKey(
+        const ValueKey('alternar_avistamientos_inicio'),
+      );
+      await tester.ensureVisible(alternar);
+      await tester.tap(alternar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('avistamiento_com5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_com6')), findsNothing);
+      await tester.ensureVisible(alternar);
+      await tester.tap(alternar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('avistamiento_com4')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'COM: Inicio adaptable conserva sector y no ofrece ruta sin coordenadas',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      avistamientos.reportes = [
+        AvistamientoModelo(
+          id: 'com_sin_coords',
+          idAnimal: idAnimal,
+          nombreAnimal: 'Nombre comunitario especialmente largo',
+          observaciones: '',
+          latitud: 0,
+          longitud: 0,
+          fecha: DateTime(2026, 12, 12, 15, 54),
+          sedeDetectada: 'Campus Matriz ESPOCH',
+          zonaDetectada: 'Facultad de Informática y Electrónica',
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(2)),
+              child: const Scaffold(
+                body: SingleChildScrollView(
+                  child: AvistamientosRecientes(
+                    perfil: perfil,
+                    estiloInicio: true,
+                    maximoVisible: 3,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Campus Matriz ESPOCH · Facultad de Informática y Electrónica',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('12 dic. 2026 · 15:54'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('como_llegar_avistamiento_com_sin_coords')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('alternar_avistamientos_inicio')),
+        findsNothing,
+      );
+      final detalle = find.byKey(
+        const ValueKey('detalle_avistamiento_com_sin_coords'),
+      );
+      await tester.ensureVisible(detalle);
+      expect(tester.getSize(detalle).height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets('Lista diferencia ausencia de reportes de un fallo de consulta', (

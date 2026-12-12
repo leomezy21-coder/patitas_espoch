@@ -298,6 +298,57 @@ void main() {
     ServicioAutenticacion.restablecerProveedor();
   });
 
+  testWidgets('COM: aplicacion y selectores nativos en espanol', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const AplicacionPatitasEspoch());
+    await tester.pumpAndSettle();
+    final contexto = tester.element(find.byType(PantallaBienvenida));
+    expect(Localizations.localeOf(contexto), const Locale('es', 'EC'));
+    final textos = MaterialLocalizations.of(contexto);
+    expect(textos.cancelButtonLabel.toLowerCase(), 'cancelar');
+    expect(
+      textos.formatFullDate(DateTime(2026, 12, 12)).toLowerCase(),
+      contains('diciembre'),
+    );
+
+    final fecha = showDatePicker(
+      context: contexto,
+      initialDate: DateTime(2026, 12, 12),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2030),
+    );
+    await tester.pumpAndSettle();
+    final calendario = find.byType(DatePickerDialog);
+    expect(calendario, findsOneWidget);
+    expect(
+      find.descendant(
+        of: calendario,
+        matching: find.text(textos.cancelButtonLabel),
+      ),
+      findsOneWidget,
+    );
+    Navigator.of(contexto).pop();
+    await tester.pumpAndSettle();
+    expect(await fecha, isNull);
+
+    final hora = showTimePicker(
+      context: contexto,
+      initialTime: const TimeOfDay(hour: 15, minute: 54),
+    );
+    await tester.pumpAndSettle();
+    final reloj = find.byType(TimePickerDialog);
+    expect(reloj, findsOneWidget);
+    expect(
+      find.descendant(of: reloj, matching: find.text(textos.cancelButtonLabel)),
+      findsOneWidget,
+    );
+    Navigator.of(contexto).pop();
+    await tester.pumpAndSettle();
+    expect(await hora, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Verifica que la pantalla de bienvenida cargue correctamente sin sesión',
     (WidgetTester tester) async {
@@ -805,7 +856,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PantallaRegistroAnimal), findsOneWidget);
       expect(find.text('Evaluar vacunación'), findsNothing);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       // Al cambiar a personal_autorizado y recargar el rol, muestra el inicio específico de personal_autorizado
@@ -840,7 +891,7 @@ void main() {
       expect(find.text('Reevaluación'), findsOneWidget);
 
       // Regresa a Inicio para continuar las pruebas.
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('Animales por completar'), findsOneWidget);
 
@@ -849,7 +900,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(PantallaRegistroAnimal), findsOneWidget);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       // Conecta con el catálogo existente al pulsar "Ver catálogo"
@@ -927,7 +978,7 @@ void main() {
           .evaluate()
           .isNotEmpty;
       expect(hayEstadoVacioVacunas || hayTarjetasVacunas, isTrue);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       final tarjetaReevaluacionesAdmin = find.byKey(
@@ -950,7 +1001,7 @@ void main() {
       await tester.tap(tarjetaReevaluacionesAdmin);
       await tester.pumpAndSettle();
       expect(find.byType(PantallaReevaluacionesComportamiento), findsOneWidget);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
     },
   );

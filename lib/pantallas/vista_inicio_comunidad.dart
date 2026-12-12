@@ -179,6 +179,9 @@ class VistaInicioComunidad extends StatelessWidget {
         : 'Bienvenido a Patitas ESPOCH';
 
     final rutaAvatar = CatalogoAvatares.obtenerRuta(avatarId);
+    if (rol == RolUsuario.usuarioGeneral) {
+      return _construirSaludoComunitario(rutaAvatar);
+    }
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -300,6 +303,126 @@ class VistaInicioComunidad extends StatelessWidget {
     );
   }
 
+  Widget _construirSaludoComunitario(String? rutaAvatar) {
+    const alternativa = Icon(
+      Icons.person_rounded,
+      color: TemaPatitas.colorVerdeEsmeralda,
+      size: 36,
+    );
+    final avatar = Tooltip(
+      message: 'Abrir perfil',
+      child: InkWell(
+        onTap: alAbrirPerfilYRol,
+        borderRadius: BorderRadius.circular(40),
+        child: Container(
+          width: 72,
+          height: 72,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: TemaPatitas.colorVerdeClaro,
+            border: Border.all(color: const Color(0xFF9BCCB4)),
+          ),
+          child: ClipOval(
+            child: rutaAvatar == null
+                ? alternativa
+                : Image.asset(
+                    rutaAvatar,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => alternativa,
+                  ),
+          ),
+        ),
+      ),
+    );
+    final informacion = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          perfil.saludoPersonalizado,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w900,
+            color: TemaPatitas.colorMarronOscuro,
+          ),
+        ),
+        const Text(
+          'Bienvenido a Patitas ESPOCH',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: TemaPatitas.colorTextoSecundario,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: TemaPatitas.colorVerdeClaro,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            'Rol: ${perfil.rol.etiquetaVisible}',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: TemaPatitas.colorVerdeEsmeralda,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.mail_outline_rounded,
+              size: 17,
+              color: TemaPatitas.colorTextoSecundario,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                perfil.correo,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: TemaPatitas.colorTextoSecundario,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFE3CDB2)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, limites) {
+          final apilado =
+              limites.maxWidth < 255 ||
+              MediaQuery.textScalerOf(context).scale(1) > 1.4;
+          if (apilado) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [avatar, const SizedBox(height: 10), informacion],
+            );
+          }
+          return Row(
+            children: [
+              avatar,
+              const SizedBox(width: 14),
+              Expanded(child: informacion),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _construirBannerIlustracionPrincipal() {
     return Container(
       decoration: BoxDecoration(
@@ -404,19 +527,27 @@ class VistaInicioComunidad extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Accesos rápidos',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: TemaPatitas.colorMarronOscuro,
-          ),
+        const Row(
+          children: [
+            Icon(Icons.pets_rounded, color: TemaPatitas.colorMarronOscuro),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Accesos rápidos',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: TemaPatitas.colorMarronOscuro,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (contexto, limites) {
             final escala = MediaQuery.textScalerOf(contexto).scale(1);
-            final columnas = limites.maxWidth < 280 || escala > 1.4 ? 1 : 2;
+            final columnas = limites.maxWidth < 300 || escala > 1.4 ? 1 : 2;
             const espacio = 10.0;
             final ancho =
                 (limites.maxWidth - espacio * (columnas - 1)) / columnas;
@@ -450,7 +581,10 @@ class VistaInicioComunidad extends StatelessWidget {
       color: const Color(0xFFE4F7EC),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(compacto ? 18 : 20),
-        side: const BorderSide(color: Color(0xFFBFE8D0), width: 1.3),
+        side: BorderSide(
+          color: compacto ? const Color(0xFFBFE8D0) : const Color(0xFF88C6A6),
+          width: 1.3,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(compacto ? 18 : 20),
@@ -519,7 +653,7 @@ class VistaInicioComunidad extends StatelessWidget {
                     Text(
                       'Registra un nuevo amigo en Patitas ESPOCH',
                       style: TextStyle(
-                        fontSize: compacto ? 11.5 : 13,
+                        fontSize: compacto ? 11.5 : 14,
                         fontWeight: FontWeight.w500,
                         color: TemaPatitas.colorTextoSecundario,
                         height: 1.25,
@@ -532,7 +666,7 @@ class VistaInicioComunidad extends StatelessWidget {
                             ? 'Datos básicos · Pendiente de revisión'
                             : 'Registro disponible para tu cuenta',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: habilitadoPorRol
                               ? TemaPatitas.colorVerdeEsmeralda
@@ -560,7 +694,11 @@ class VistaInicioComunidad extends StatelessWidget {
   Widget _construirSeccionUltimosAvistamientos() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      AvistamientosRecientes(perfil: perfil, estiloInicio: true),
+      AvistamientosRecientes(
+        perfil: perfil,
+        estiloInicio: true,
+        maximoVisible: 3,
+      ),
       Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(
@@ -1939,7 +2077,7 @@ class _BotonAccesoRapidoInicio extends StatelessWidget {
         child: InkWell(
           onTap: alPresionar,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
+            constraints: const BoxConstraints(minHeight: 76),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
               child: Row(
@@ -1958,7 +2096,7 @@ class _BotonAccesoRapidoInicio extends StatelessWidget {
                     child: Text(
                       etiqueta,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         height: 1.25,
                         color: colorTexto,

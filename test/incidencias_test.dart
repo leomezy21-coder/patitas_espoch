@@ -241,16 +241,22 @@ Future<void> completarFormularioIncidencia(
   String descripcion = 'Presenta una herida leve en la pata delantera derecha.',
   bool adjuntarUbicacion = false,
 }) async {
+  await tester.ensureVisible(find.byKey(const Key('incidencia_animal')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('incidencia_animal')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Canela · PAT-prueba').last);
   await tester.pumpAndSettle();
 
+  await tester.ensureVisible(find.byKey(const Key('incidencia_tipo')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('incidencia_tipo')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(tipo.etiquetaVisible).last);
   await tester.pumpAndSettle();
 
+  await tester.ensureVisible(find.byKey(const Key('incidencia_descripcion')));
+  await tester.pumpAndSettle();
   await tester.enterText(
     find.byKey(const Key('incidencia_descripcion')),
     descripcion,
@@ -789,6 +795,40 @@ void main() {
     );
   });
 
+  testWidgets('COM: formulario de incidencia adaptable y GPS opcional', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(2)),
+            child: PantallaRegistroIncidencia(
+              perfil: crearPerfil(RolUsuario.usuarioGeneral),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Descripción'), findsOneWidget);
+    expect(find.text('Ubicación no adjuntada.'), findsOneWidget);
+    final ubicacion = find.byKey(const Key('incidencia_ubicacion'));
+    await tester.ensureVisible(ubicacion);
+    expect(tester.getSize(ubicacion).height, greaterThanOrEqualTo(48));
+    final guardar = find.byKey(const Key('incidencia_guardar'));
+    await tester.ensureVisible(guardar);
+    expect(tester.getSize(guardar).height, greaterThanOrEqualTo(48));
+    expect(proveedorUbicacion.llamadasObtenerPosicion, 0);
+    expect(proveedorIncidencias.solicitudes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Rechaza formularios incompletos o descripción corta y no solicita ubicación automáticamente',
     (WidgetTester tester) async {
@@ -829,6 +869,50 @@ void main() {
       expect(proveedorIncidencias.solicitudes, isEmpty);
     },
   );
+
+  testWidgets('COM: revision de incidencia legible y cancelable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRegistroIncidencia(
+          perfil: crearPerfil(RolUsuario.usuarioGeneral),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await completarFormularioIncidencia(tester);
+    final guardar = find.byKey(const Key('incidencia_guardar'));
+    await tester.ensureVisible(guardar);
+    await tester.tap(guardar);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(find.text('Confirmar incidencia'), findsOneWidget);
+    expect(find.text('Estado inicial: Reportada'), findsOneWidget);
+    expect(
+      find.text('Ubicación: Sin ubicación adjunta (opcional)'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const Key('incidencia_confirmar_guardar')))
+          .height,
+      greaterThanOrEqualTo(48),
+    );
+    expect(proveedorIncidencias.solicitudes, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Corregir'));
+    await tester.pumpAndSettle();
+    expect(proveedorIncidencias.solicitudes, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Registra incidencia válida con ubicación opcional, asigna estado inicial reportada y conserva UUID en reintentos',
