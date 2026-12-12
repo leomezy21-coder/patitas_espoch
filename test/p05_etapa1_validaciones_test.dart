@@ -245,8 +245,8 @@ void main() {
         await abrirGestionFicha(tester);
         expect(find.text('Asignar zona habitual'), findsNothing);
         expect(find.text('Revisar registro básico'), findsNothing);
-        expect(find.text('Evaluar vacunación'), findsNothing);
-        expect(find.text('Evaluar comportamiento'), findsNothing);
+        expect(find.byKey(const ValueKey('gestion_sanitaria')), findsNothing);
+        expect(find.byKey(const ValueKey('gestion_conductual')), findsNothing);
         expect(
           find.byKey(const ValueKey('boton_desarchivar_ficha')),
           findsOneWidget,

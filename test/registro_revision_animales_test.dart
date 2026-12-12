@@ -16,6 +16,7 @@ import 'package:patitas_espoch/pantallas/pantalla_reportes_animales.dart';
 import 'package:patitas_espoch/pantallas/vista_catalogo_animales.dart';
 import 'package:patitas_espoch/pantallas/vista_inicio_comunidad.dart';
 import 'package:patitas_espoch/servicios/servicio_animales.dart';
+import 'package:patitas_espoch/tema/tema_patitas.dart';
 
 import 'soporte/proveedor_animales_memoria.dart';
 
@@ -69,6 +70,55 @@ Future<void> completar(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> confirmarGuardadoSanitario(WidgetTester tester) async {
+  final confirmar = find.byKey(const ValueKey('confirmar_guardado_sanitario'));
+  await hacerVisible(tester, confirmar);
+  await tester.tap(confirmar);
+  await tester.pumpAndSettle();
+}
+
+Future<void> abrirPanelSanitarioPrueba(
+  WidgetTester tester,
+  AnimalModelo animal,
+  String clave,
+) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(context).push<bool>(
+              MaterialPageRoute(
+                builder: (_) => PantallaGestionSanitaria(animal: animal),
+              ),
+            ),
+            child: const Text('Abrir panel prueba'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Abrir panel prueba'));
+  await tester.pumpAndSettle();
+  final acceso = find.byKey(ValueKey(clave));
+  await hacerVisible(tester, acceso);
+  await tester.tap(acceso);
+  await tester.pumpAndSettle();
+}
+
+Future<void> completarDosisPrueba(WidgetTester tester) async {
+  final nombre = find.byKey(const ValueKey('vacuna_nombre'));
+  final fecha = find.byKey(const ValueKey('vacuna_fecha_aplicacion'));
+  await hacerVisible(tester, nombre);
+  await tester.enterText(nombre, 'Antirrábica');
+  await hacerVisible(tester, fecha);
+  await tester.enterText(fecha, '2026-04-10');
+  final guardar = find.byKey(const ValueKey('guardar_evaluacion_animal'));
+  await hacerVisible(tester, guardar);
+  await tester.tap(guardar);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   late ProveedorAnimalesMemoria proveedor;
   setUp(() {
@@ -76,6 +126,339 @@ void main() {
     ServicioAnimales.configurarProveedorPrueba(proveedor);
   });
   tearDown(ServicioAnimales.restaurarProveedor);
+
+  testWidgets(
+    'Dosis aplicada exige datos, permite cancelar y requiere motivo de atención',
+    (tester) async {
+      final animal = ficha('aprobada', 'pendiente', 'favorable');
+      proveedor.animales = [animal];
+      await abrirPanelSanitarioPrueba(tester, animal, 'panel_registrar_vacuna');
+      final guardar = find.byKey(const ValueKey('guardar_evaluacion_animal'));
+      await hacerVisible(tester, guardar);
+      await tester.tap(guardar);
+      await tester.pumpAndSettle();
+      expect(find.text('Indica el nombre de la vacuna'), findsOneWidget);
+      expect(find.text('Confirmar vacunación'), findsNothing);
+      await completarDosisPrueba(tester);
+      expect(find.text('Confirmar vacunación'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(proveedor.animales.single.historialVacunaciones, isEmpty);
+      await hacerVisible(tester, guardar);
+      await tester.tap(guardar);
+      await tester.pumpAndSettle();
+      final resultado = find.byKey(
+        const ValueKey('confirmacion_resultado_vacuna'),
+      );
+      await hacerVisible(tester, resultado);
+      await tester.tap(resultado);
+      await tester.pumpAndSettle();
+      expect(find.text('Pendiente'), findsNothing);
+      await tester.tap(find.text('Requiere atención').last);
+      await tester.pumpAndSettle();
+      final confirmar = find.byKey(
+        const ValueKey('confirmar_guardado_sanitario'),
+      );
+      expect(tester.widget<FilledButton>(confirmar).onPressed, isNull);
+      final obs = find.byKey(const ValueKey('confirmacion_observacion_vacuna'));
+      await hacerVisible(tester, obs);
+      await tester.enterText(obs, 'Necesita seguimiento del esquema.');
+      await confirmarGuardadoSanitario(tester);
+      final guardado = proveedor.animales.single;
+      expect(guardado.estadoVacunacion, 'desfavorable');
+      expect(
+        guardado.observacionVacunacion,
+        'Necesita seguimiento del esquema.',
+      );
+      expect(guardado.historialVacunaciones.single.esAplicada, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Seguimiento resuelve atención a pendiente sin dosis y a favorable con dosis',
+    (tester) async {
+      for (final tieneDosis in [false, true]) {
+        final animal = AnimalModelo.desdeSupabase({
+          'id_animal': 'seguimiento',
+          'nombre': 'Luna',
+          'activo': true,
+          'revision_administrativa': 'aprobada',
+          'estado_vacunacion': 'desfavorable',
+          'estado_comportamiento': 'favorable',
+          'observacion_vacunacion': 'Requiere revisión.',
+          'vacunaciones': <dynamic>[
+            if (tieneDosis)
+              {
+                'id_vacunacion': 'v1',
+                'nombre': 'Antirrábica',
+                'fecha_aplicacion': '2026-04-10',
+              },
+          ],
+        });
+        proveedor.animales = [animal];
+        await abrirPanelSanitarioPrueba(
+          tester,
+          animal,
+          'panel_evaluar_vacunacion',
+        );
+        final resolver = find.byKey(const ValueKey('seguimiento_resolver'));
+        await hacerVisible(tester, resolver);
+        await tester.tap(resolver);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Motivo anterior: Requiere revisión.'),
+          findsOneWidget,
+        );
+        await confirmarGuardadoSanitario(tester);
+        expect(
+          proveedor.animales.single.estadoVacunacion,
+          tieneDosis ? 'favorable' : 'pendiente',
+        );
+        expect(
+          proveedor.animales.single.historialVacunaciones,
+          hasLength(tieneDosis ? 1 : 0),
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets('Programación conserva los tres resultados y sus observaciones', (
+    tester,
+  ) async {
+    for (final estado in ['pendiente', 'favorable', 'desfavorable']) {
+      final animal = AnimalModelo.desdeSupabase({
+        'id_animal': 'programacion',
+        'nombre': 'Luna',
+        'activo': true,
+        'revision_administrativa': 'aprobada',
+        'estado_vacunacion': estado,
+        'estado_comportamiento': 'favorable',
+        'observacion_vacunacion': 'Observación existente.',
+        'vacunaciones': <dynamic>[
+          if (estado == 'favorable')
+            {
+              'id_vacunacion': 'v1',
+              'nombre': 'Antirrábica',
+              'fecha_aplicacion': '2026-04-10',
+            },
+        ],
+      });
+      proveedor.animales = [animal];
+      await abrirPanelSanitarioPrueba(tester, animal, 'panel_programar_vacuna');
+      final nombre = find.byKey(const ValueKey('vacuna_nombre'));
+      final fecha = find.byKey(const ValueKey('vacuna_proxima_dosis'));
+      await hacerVisible(tester, nombre);
+      await tester.enterText(nombre, 'Refuerzo');
+      await hacerVisible(tester, fecha);
+      await tester.enterText(
+        fecha,
+        DateTime.now()
+            .add(const Duration(days: 30))
+            .toIso8601String()
+            .substring(0, 10),
+      );
+      final guardar = find.byKey(const ValueKey('guardar_evaluacion_animal'));
+      await hacerVisible(tester, guardar);
+      await tester.tap(guardar);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('confirmacion_resultado_vacuna')),
+        findsNothing,
+      );
+      await confirmarGuardadoSanitario(tester);
+      final actual = proveedor.animales.single;
+      expect(actual.estadoVacunacion, estado);
+      expect(actual.observacionVacunacion, 'Observación existente.');
+      expect(
+        actual.historialVacunaciones.where((v) => v.esProgramada),
+        hasLength(1),
+      );
+      expect(
+        actual.historialVacunaciones.where((v) => v.esAplicada),
+        hasLength(estado == 'favorable' ? 1 : 0),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets(
+    'Dosis con atención previa mantiene el motivo y no guarda si la ficha cambió',
+    (tester) async {
+      final animal = AnimalModelo.desdeSupabase({
+        'id_animal': 'prueba',
+        'nombre': 'Luna',
+        'activo': true,
+        'revision_administrativa': 'aprobada',
+        'estado_vacunacion': 'desfavorable',
+        'estado_comportamiento': 'favorable',
+        'observacion_vacunacion': 'Revisión pendiente.',
+        'vacunaciones': <dynamic>[],
+      });
+      proveedor.animales = [animal];
+      await abrirPanelSanitarioPrueba(tester, animal, 'panel_registrar_vacuna');
+      await completarDosisPrueba(tester);
+      final obs = find.byKey(const ValueKey('confirmacion_observacion_vacuna'));
+      expect(
+        tester.widget<TextFormField>(obs).controller!.text,
+        'Revisión pendiente.',
+      );
+      proveedor.animales = [ficha('aprobada', 'pendiente', 'favorable')];
+      await confirmarGuardadoSanitario(tester);
+      expect(proveedor.animales.single.historialVacunaciones, isEmpty);
+      expect(find.textContaining('La ficha cambió.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Gestión sanitaria adaptable con texto ampliado y sin escrituras',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final animal = ficha('aprobada', 'pendiente', 'favorable');
+      proveedor.animales = [animal];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaPatitas.obtenerTemaClaro(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: PantallaGestionSanitaria(animal: animal),
+        ),
+      );
+      final acceso = find.byKey(const ValueKey('panel_evaluar_vacunacion'));
+      await hacerVisible(tester, acceso);
+      await tester.tap(acceso);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('seguimiento_validar')), findsNothing);
+      final reportar = find.byKey(const ValueKey('seguimiento_reportar'));
+      await hacerVisible(tester, reportar);
+      await tester.tap(reportar);
+      await tester.pumpAndSettle();
+      final guardar = find.byKey(
+        const ValueKey('confirmar_guardado_sanitario'),
+      );
+      await tester.ensureVisible(guardar);
+      expect(tester.widget<FilledButton>(guardar).onPressed, isNull);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(proveedor.animales.single.estadoVacunacion, 'pendiente');
+      expect(proveedor.animales.single.historialVacunaciones, isEmpty);
+    },
+  );
+
+  testWidgets('Historial sanitario filtra dosis sin modificar registros', (
+    tester,
+  ) async {
+    final animal = AnimalModelo.desdeSupabase({
+      'id_animal': 'historial-filtros',
+      'nombre': 'Michi',
+      'activo': true,
+      'vacunaciones': [
+        {
+          'id_vacunacion': 'aplicada-1',
+          'nombre': 'Antirrábica',
+          'fecha_aplicacion': '2020-01-01',
+        },
+        {
+          'id_vacunacion': 'futura-1',
+          'nombre': 'Triple felina',
+          'proxima_dosis': '2099-01-01',
+        },
+        {
+          'id_vacunacion': 'vencida-1',
+          'nombre': 'Leucemia felina',
+          'proxima_dosis': '2020-01-02',
+        },
+      ],
+    });
+    proveedor.animales = [animal];
+    await tester.pumpWidget(
+      MaterialApp(home: PantallaGestionSanitaria(animal: animal)),
+    );
+    final acceso = find.byKey(const ValueKey('panel_historial_vacunas'));
+    await hacerVisible(tester, acceso);
+    await tester.tap(acceso);
+    await tester.pumpAndSettle();
+    expect(find.text('Todas (3)'), findsOneWidget);
+    expect(find.text('Aplicadas (1)'), findsOneWidget);
+    expect(find.text('Programadas (2)'), findsOneWidget);
+    expect(find.text('Antirrábica'), findsOneWidget);
+    expect(find.text('Triple felina'), findsOneWidget);
+    expect(find.text('Leucemia felina'), findsOneWidget);
+    expect(find.text('Vencida'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('guardar_evaluacion_animal')),
+      findsNothing,
+    );
+    final aplicadas = find.byKey(const ValueKey('filtro_historial_1'));
+    await hacerVisible(tester, aplicadas);
+    await tester.tap(aplicadas);
+    await tester.pumpAndSettle();
+    expect(find.text('Antirrábica'), findsOneWidget);
+    expect(find.text('Triple felina'), findsNothing);
+    expect(find.text('Leucemia felina'), findsNothing);
+    final programadas = find.byKey(const ValueKey('filtro_historial_2'));
+    await hacerVisible(tester, programadas);
+    await tester.tap(programadas);
+    await tester.pumpAndSettle();
+    expect(find.text('Antirrábica'), findsNothing);
+    expect(find.text('Triple felina'), findsOneWidget);
+    expect(find.text('Leucemia felina'), findsOneWidget);
+    final todas = find.byKey(const ValueKey('filtro_historial_0'));
+    await hacerVisible(tester, todas);
+    await tester.tap(todas);
+    await tester.pumpAndSettle();
+    expect(find.text('Antirrábica'), findsOneWidget);
+    expect(identical(proveedor.animales.single, animal), isTrue);
+    expect(
+      animal.historialVacunaciones.where((v) => v.esProgramada),
+      hasLength(2),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final soloAplicada = AnimalModelo.desdeSupabase({
+      'id_animal': 'historial-solo-aplicada',
+      'nombre': 'Michi',
+      'activo': true,
+      'vacunaciones': [
+        {
+          'id_vacunacion': 'aplicada-2',
+          'nombre': 'Antirrábica',
+          'fecha_aplicacion': '2020-01-01',
+        },
+      ],
+    });
+    proveedor.animales = [soloAplicada];
+    await tester.pumpWidget(
+      MaterialApp(home: PantallaGestionSanitaria(animal: soloAplicada)),
+    );
+    final accesoVacio = find.byKey(const ValueKey('panel_historial_vacunas'));
+    await hacerVisible(tester, accesoVacio);
+    await tester.tap(accesoVacio);
+    await tester.pumpAndSettle();
+    final filtroVacio = find.byKey(const ValueKey('filtro_historial_2'));
+    await hacerVisible(tester, filtroVacio);
+    await tester.tap(filtroVacio);
+    await tester.pumpAndSettle();
+    expect(find.text('No hay vacunas programadas.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('editar_vacuna_aplicada-2')),
+      findsNothing,
+    );
+    expect(identical(proveedor.animales.single, soloAplicada), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   test('Solo tres condiciones verificadas y respuesta del servidor permiten Seguro', () {
     expect(
       ficha('pendiente', 'favorable', 'favorable').estadoGeneral,
@@ -202,13 +585,18 @@ void main() {
           rol == RolUsuario.administrador ? findsOneWidget : findsNothing,
         );
         expect(
-          find.text('Evaluar vacunación'),
+          find.byKey(const ValueKey('gestion_sanitaria')),
           rol == RolUsuario.personalAutorizado ? findsOneWidget : findsNothing,
         );
         expect(
-          find.text('Evaluar comportamiento'),
+          find.byKey(const ValueKey('gestion_conductual')),
           rol == RolUsuario.personalAutorizado ? findsOneWidget : findsNothing,
         );
+        if (rol == RolUsuario.personalAutorizado) {
+          expect(find.text('0 aplicadas · 0 programadas'), findsOneWidget);
+          expect(find.text('Validación: Favorable'), findsOneWidget);
+          expect(find.text('Evaluación: Favorable'), findsOneWidget);
+        }
         if (rol != RolUsuario.usuarioGeneral) {
           await cerrarGestionFicha(tester);
         }
@@ -318,8 +706,8 @@ void main() {
       );
       await tester.ensureVisible(find.byKey(const ValueKey('guardar_animal')));
       await tester.pumpAndSettle();
-      expect(find.text('Evaluar vacunación'), findsNothing);
-      expect(find.text('Evaluar comportamiento'), findsNothing);
+      expect(find.byKey(const ValueKey('gestion_sanitaria')), findsNothing);
+      expect(find.byKey(const ValueKey('gestion_conductual')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -646,16 +1034,35 @@ void main() {
       await tester.tap(botonEvaluarVacunacion);
       await tester.pumpAndSettle();
 
+      expect(find.byType(PantallaGestionSanitaria), findsOneWidget);
+      expect(find.byKey(const ValueKey('vacuna_nombre')), findsNothing);
+      await hacerVisible(
+        tester,
+        find.byKey(const ValueKey('panel_registrar_vacuna')),
+      );
+      await tester.tap(find.byKey(const ValueKey('panel_registrar_vacuna')));
+      await tester.pumpAndSettle();
       expect(find.byType(PantallaEvaluarAnimal), findsOneWidget);
-      expect(find.text('Vacunas de Canela'), findsOneWidget);
       expect(find.text('Registrar vacuna aplicada'), findsOneWidget);
-      expect(find.text('Programar vacuna'), findsOneWidget);
-      expect(find.text('Guardar vacuna y evaluación'), findsOneWidget);
+      expect(find.text('Datos de la vacuna'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('modalidad_vacuna_aplicada')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('modalidad_programar_vacuna')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('evaluacion_resultado')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('evaluacion_observaciones')),
+        findsNothing,
+      );
+      expect(proveedor.animales.first.historialVacunaciones, isEmpty);
+      expect(find.text('Continuar al guardado'), findsOneWidget);
       expect(find.text('Tipo de vacuna'), findsNothing);
 
-      final selectorResultado = find.byKey(
-        const ValueKey('evaluacion_resultado'),
-      );
+      // El resultado se elige en la confirmación.
       final campoNombre = find.byKey(const ValueKey('vacuna_nombre'));
       final campoFecha = find.byKey(const ValueKey('vacuna_fecha_aplicacion'));
       final campoProxima = find.byKey(const ValueKey('vacuna_proxima_dosis'));
@@ -718,15 +1125,13 @@ void main() {
       await hacerVisible(tester, campoProxima);
       await tester.enterText(campoProxima, '2027-04-10');
       await tester.pumpAndSettle();
-      await hacerVisible(tester, selectorResultado);
-      await tester.tap(selectorResultado);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Evaluación favorable').last);
-      await tester.pumpAndSettle();
-
       await hacerVisible(tester, botonGuardar);
       await tester.tap(botonGuardar);
       await tester.pumpAndSettle();
+      expect(find.text('Confirmar vacunación'), findsOneWidget);
+      expect(proveedor.animales.first.historialVacunaciones, isEmpty);
+      await confirmarGuardadoSanitario(tester);
+      expect(proveedor.animales.first.estadoVacunacion, 'favorable');
 
       // De vuelta en la ficha del animal, se muestra la vacuna con su fecha aplicada y próxima dosis
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
@@ -743,6 +1148,16 @@ void main() {
       await tester.tap(botonEvaluarVacunacion);
       await tester.pumpAndSettle();
 
+      await hacerVisible(
+        tester,
+        find.byKey(const ValueKey('panel_historial_vacunas')),
+      );
+      await tester.tap(find.byKey(const ValueKey('panel_historial_vacunas')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('guardar_evaluacion_animal')),
+        findsNothing,
+      );
       expect(find.text('Antirrábica'), findsOneWidget);
       expect(find.text('Fecha aplicada: 2026-04-10'), findsOneWidget);
       expect(find.text('Aplicada'), findsOneWidget);
@@ -754,7 +1169,7 @@ void main() {
       await tester.tap(botonEditarVacuna);
       await tester.pumpAndSettle();
 
-      expect(find.text('Guardar cambios y evaluación'), findsOneWidget);
+      expect(find.text('Guardar cambios'), findsOneWidget);
 
       expect(
         tester.widget<TextFormField>(campoNombre).controller!.text,
@@ -782,6 +1197,7 @@ void main() {
       await hacerVisible(tester, botonGuardar);
       await tester.tap(botonGuardar);
       await tester.pumpAndSettle();
+      await confirmarGuardadoSanitario(tester);
 
       // La ficha ahora muestra la vacunación conservando su fecha de aplicación y 'Próxima dosis: Sin programar'
       await abrirPestanaFicha(tester, 'salud');
@@ -846,7 +1262,7 @@ void main() {
 
       // Seleccionar la modalidad B: "Programar vacuna"
       final tarjetaProgramar = find.byKey(
-        const ValueKey('modalidad_programar_vacuna'),
+        const ValueKey('panel_programar_vacuna'),
       );
       await hacerVisible(tester, tarjetaProgramar);
       await tester.tap(tarjetaProgramar);
@@ -857,7 +1273,23 @@ void main() {
         find.byKey(const ValueKey('vacuna_fecha_aplicacion')),
         findsNothing,
       );
-      expect(find.text('Guardar programación y evaluación'), findsOneWidget);
+      expect(find.text('Guardar programación'), findsOneWidget);
+      expect(find.text('Programar vacuna'), findsOneWidget);
+      expect(find.text('Datos de la programación'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('modalidad_vacuna_aplicada')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('modalidad_programar_vacuna')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('evaluacion_resultado')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('evaluacion_observaciones')),
+        findsNothing,
+      );
+      expect(proveedor.animales.first.historialVacunaciones, isEmpty);
 
       final campoNombre = find.byKey(const ValueKey('vacuna_nombre'));
       final campoFechaProgramada = find.byKey(
@@ -891,6 +1323,7 @@ void main() {
       await hacerVisible(tester, botonGuardar);
       await tester.tap(botonGuardar);
       await tester.pumpAndSettle();
+      await confirmarGuardadoSanitario(tester);
 
       // En la ficha del animal aparece como Programada y NO como Vacunado ni Aplicada
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
@@ -911,6 +1344,12 @@ void main() {
       await tester.tap(botonEvaluarVacunacion);
       await tester.pumpAndSettle();
 
+      await hacerVisible(
+        tester,
+        find.byKey(const ValueKey('panel_historial_vacunas')),
+      );
+      await tester.tap(find.byKey(const ValueKey('panel_historial_vacunas')));
+      await tester.pumpAndSettle();
       expect(find.text('Programada'), findsOneWidget);
       expect(find.text('Fecha programada: $fechaFutura'), findsOneWidget);
 
@@ -919,7 +1358,7 @@ void main() {
       await tester.tap(botonEditar);
       await tester.pumpAndSettle();
 
-      expect(find.text('Guardar cambios y evaluación'), findsOneWidget);
+      expect(find.text('Guardar cambios'), findsOneWidget);
 
       final tarjetaAplicada = find.byKey(
         const ValueKey('modalidad_vacuna_aplicada'),
@@ -934,10 +1373,11 @@ void main() {
       await hacerVisible(tester, campoFechaAplicacion);
       await tester.enterText(campoFechaAplicacion, '2026-09-15');
       await tester.pumpAndSettle();
-
       await hacerVisible(tester, botonGuardar);
       await tester.tap(botonGuardar);
       await tester.pumpAndSettle();
+      await confirmarGuardadoSanitario(tester);
+      expect(proveedor.animales.first.estadoVacunacion, 'favorable');
 
       await abrirPestanaFicha(tester, 'salud');
       expect(find.text('Triple felina'), findsOneWidget);
@@ -950,6 +1390,65 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Panel sanitario permite evaluar sin crear dosis', (
+    tester,
+  ) async {
+    final animal = ficha('aprobada', 'pendiente', 'favorable');
+    proveedor.animales = [animal];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            return Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) => PantallaGestionSanitaria(animal: animal),
+                  ),
+                ),
+                child: const Text('Abrir gestión'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir gestión'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aplicadas'), findsOneWidget);
+    expect(find.text('Programadas'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('guardar_evaluacion_animal')),
+      findsNothing,
+    );
+    expect(proveedor.animales.single.historialVacunaciones, isEmpty);
+    final evaluar = find.byKey(const ValueKey('panel_evaluar_vacunacion'));
+    await hacerVisible(tester, evaluar);
+    await tester.tap(evaluar);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vacuna_nombre')), findsNothing);
+    expect(find.byKey(const ValueKey('vacuna_fecha_aplicacion')), findsNothing);
+    expect(find.byKey(const ValueKey('vacuna_proxima_dosis')), findsNothing);
+    expect(find.text('Seguimiento de vacunación'), findsOneWidget);
+    expect(find.byKey(const ValueKey('seguimiento_validar')), findsNothing);
+    final reportar = find.byKey(const ValueKey('seguimiento_reportar'));
+    await hacerVisible(tester, reportar);
+    await tester.tap(reportar);
+    await tester.pumpAndSettle();
+    final obs = find.byKey(const ValueKey('confirmacion_observacion_vacuna'));
+    await hacerVisible(tester, obs);
+    await tester.enterText(obs, 'Verificación pendiente de revisión.');
+    await confirmarGuardadoSanitario(tester);
+    expect(find.text('Abrir gestión'), findsOneWidget);
+    expect(proveedor.animales.single.estadoVacunacion, 'desfavorable');
+    expect(
+      proveedor.animales.single.observacionVacunacion,
+      'Verificación pendiente de revisión.',
+    );
+    expect(proveedor.animales.single.historialVacunaciones, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class ProveedorRegistroLento extends ProveedorAnimalesMemoria {

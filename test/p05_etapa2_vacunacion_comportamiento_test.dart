@@ -68,32 +68,33 @@ PerfilUsuarioModelo _perfilAutorizado() => const PerfilUsuarioModelo(
   rolesAsignados: [RolUsuario.usuarioGeneral, RolUsuario.personalAutorizado],
 );
 
-AnimalModelo _animalConVacuna({String observacionVacunacion = 'Control sanitario vigente'}) =>
-    AnimalModelo(
-      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      identificador: 'PAT-aaaaaaaa',
-      nombre: 'Max',
-      especie: 'Perro',
-      raza: 'Mestizo',
-      sexo: 'Macho',
-      caracteristicasFisicas: 'Pelaje negro.',
-      zonaHabitual: 'Campus Matriz',
-      comportamiento: '',
-      recomendaciones: '',
-      vacunasAplicadas: const ['Antirrábica (2026-10-01)'],
-      ultimoAvistamiento: '',
-      revisionAdministrativa: 'aprobada',
-      estadoVacunacion: 'favorable',
-      observacionVacunacion: observacionVacunacion,
-      historialVacunaciones: const [
-        VacunacionAnimal(
-          id: 'vvvvvvvv-vvvv-4vvv-8vvv-vvvvvvvvvvvv',
-          nombre: 'Antirrábica',
-          fecha: '2026-10-01',
-          observaciones: '',
-        ),
-      ],
-    );
+AnimalModelo _animalConVacuna({
+  String observacionVacunacion = 'Control sanitario vigente',
+}) => AnimalModelo(
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  identificador: 'PAT-aaaaaaaa',
+  nombre: 'Max',
+  especie: 'Perro',
+  raza: 'Mestizo',
+  sexo: 'Macho',
+  caracteristicasFisicas: 'Pelaje negro.',
+  zonaHabitual: 'Campus Matriz',
+  comportamiento: '',
+  recomendaciones: '',
+  vacunasAplicadas: const ['Antirrábica (2026-10-01)'],
+  ultimoAvistamiento: '',
+  revisionAdministrativa: 'aprobada',
+  estadoVacunacion: 'favorable',
+  observacionVacunacion: observacionVacunacion,
+  historialVacunaciones: const [
+    VacunacionAnimal(
+      id: 'vvvvvvvv-vvvv-4vvv-8vvv-vvvvvvvvvvvv',
+      nombre: 'Antirrábica',
+      fecha: '2026-10-01',
+      observaciones: '',
+    ),
+  ],
+);
 
 void main() {
   tearDown(ServicioAnimales.restaurarProveedor);
@@ -178,7 +179,10 @@ void main() {
         await tester.tap(find.byType(FilledButton).last);
         await tester.pumpAndSettle();
 
-        expect(find.text('Describe el resultado de tu revisión'), findsOneWidget);
+        expect(
+          find.text('Describe el resultado de tu revisión'),
+          findsOneWidget,
+        );
       },
     );
   });
@@ -204,6 +208,11 @@ void main() {
           ),
         );
 
+        expect(find.text('Estado guardado: Pendiente'), findsOneWidget);
+        expect(find.text('Comportamiento observado'), findsOneWidget);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('evaluacion_resultado')),
+        );
         await tester.tap(find.byKey(const ValueKey('evaluacion_resultado')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Evaluación favorable').last);
@@ -213,7 +222,10 @@ void main() {
         await tester.tap(find.byType(FilledButton).last);
         await tester.pumpAndSettle();
 
-        expect(find.text('Describe el resultado de tu revisión'), findsOneWidget);
+        expect(
+          find.text('Describe el resultado de tu revisión'),
+          findsOneWidget,
+        );
       },
     );
 
@@ -257,6 +269,9 @@ void main() {
         await tester.tap(find.text('Evaluación favorable').last);
         await tester.pumpAndSettle();
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('evaluacion_observaciones')),
+        );
         await tester.enterText(
           find.byKey(const ValueKey('evaluacion_observaciones')),
           'Animal tranquilo durante observación.',

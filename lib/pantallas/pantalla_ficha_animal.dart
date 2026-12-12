@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../componentes/componentes_animales_patitas.dart';
+import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/placa_qr_patitas.dart';
 import '../componentes/avistamientos_recientes.dart';
 import '../componentes/dialogo_eliminar_ficha_animal.dart';
@@ -354,13 +355,15 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
     }
     final actualizado = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => PantallaEvaluarAnimal(
-          animal: animal,
-          tipo: tipo,
-          idReevaluacion: tipo == TipoEvaluacionAnimal.comportamiento
-              ? widget.idReevaluacion
-              : null,
-        ),
+        builder: (_) => tipo == TipoEvaluacionAnimal.vacunacion
+            ? PantallaGestionSanitaria(animal: animal)
+            : PantallaEvaluarAnimal(
+                animal: animal,
+                tipo: tipo,
+                idReevaluacion: tipo == TipoEvaluacionAnimal.comportamiento
+                    ? widget.idReevaluacion
+                    : null,
+              ),
       ),
     );
     if (actualizado == true && mounted) {
@@ -1008,9 +1011,16 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
       if (perfilActual.rol.puedeValidarSalud && animal.activo) ...[
         _construirBotonAccionSecundaria(
           contextoMenu: contextoMenu,
-          etiqueta: 'Evaluar vacunación',
+          key: const ValueKey('gestion_sanitaria'),
+          etiqueta: 'Gestión sanitaria',
           subtitulo:
-              'Registrar vacunas aplicadas, programar dosis y validar estado',
+              '${animal.historialVacunaciones.where((v) => v.esAplicada).length} aplicadas · '
+              '${animal.historialVacunaciones.where((v) => v.esProgramada).length} programadas',
+          estado: EstadoEvaluacionGestion(
+            estado: animal.estadoVacunacion,
+            prefijo: 'Validación',
+          ),
+          fondoTarjeta: const Color(0xFFF1FAF4),
           icono: Icons.vaccines_rounded,
           colorFondoIcono: const Color(0xFFD8F3DC),
           colorIcono: const Color(0xFF1B4332),
@@ -1018,8 +1028,14 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
         ),
         _construirBotonAccionSecundaria(
           contextoMenu: contextoMenu,
-          etiqueta: 'Evaluar comportamiento',
-          subtitulo: 'Registrar evaluación conductual y recomendaciones',
+          key: const ValueKey('gestion_conductual'),
+          etiqueta: 'Evaluación conductual',
+          subtitulo: 'Comportamiento y recomendaciones',
+          estado: EstadoEvaluacionGestion(
+            estado: animal.estadoComportamiento,
+            prefijo: 'Evaluación',
+          ),
+          fondoTarjeta: const Color(0xFFFFF6E9),
           icono: Icons.pets_rounded,
           colorFondoIcono: const Color(0xFFFDE2B8),
           colorIcono: ColoresAnimalesPatitas.cafe,
@@ -1149,17 +1165,9 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    animal.nombre,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: ColoresAnimalesPatitas.cafe,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 12),
+                  IdentidadGestionAnimal(animal: animal),
+                  const SizedBox(height: 14),
                   for (final opcion in acciones) ...[
                     opcion,
                     const SizedBox(height: 8),
@@ -1310,6 +1318,8 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
     BuildContext? contextoMenu,
     Key? key,
     bool destructiva = false,
+    Widget? estado,
+    Color? fondoTarjeta,
     required String etiqueta,
     required String subtitulo,
     required IconData icono,
@@ -1325,7 +1335,9 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
         : ColoresAnimalesPatitas.borde;
     return Material(
       key: key,
-      color: destructiva ? const Color(0xFFFFF1F1) : Colors.white,
+      color: destructiva
+          ? const Color(0xFFFFF1F1)
+          : (fondoTarjeta ?? Colors.white),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: colorBorde),
@@ -1373,6 +1385,10 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
                           height: 1.25,
                         ),
                       ),
+                      if (estado != null) ...[
+                        const SizedBox(height: 6),
+                        estado,
+                      ],
                     ],
                   ),
                 ),
