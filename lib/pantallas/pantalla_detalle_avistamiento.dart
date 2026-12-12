@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../componentes/componentes_listados_patitas.dart';
 import '../componentes/tarjeta_identificacion_fotografica.dart';
 import '../componentes/tarjeta_validacion_campus.dart';
 import '../modelos/avistamiento_modelo.dart';
@@ -173,135 +174,343 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
     }
   }
 
+  Widget _tarjeta(List<Widget> contenido) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: EstiloListadoPatitas.borde, width: 1.2),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: contenido,
+    ),
+  );
+
+  Widget _titulo(IconData icono, String texto) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icono, color: TemaPatitas.colorMarronOscuro, size: 22),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          texto,
+          style: const TextStyle(
+            color: TemaPatitas.colorMarronOscuro,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _foto(String url) => ClipRRect(
+    borderRadius: BorderRadius.circular(14),
+    child: ColoredBox(
+      color: TemaPatitas.colorCremaCampo,
+      child: Image.network(
+        url,
+        fit: BoxFit.contain,
+        errorBuilder: (_, error, traza) => const Center(
+          child: Padding(
+            padding: EdgeInsets.all(8),
+            child: Text(
+              'La fotografía no se pudo cargar.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        semanticLabel: 'Fotografía del avistamiento',
+      ),
+    ),
+  );
+
+  Future<void> _ampliarFoto(String url) => showDialog<void>(
+    context: context,
+    builder: (contexto) => Dialog(
+      backgroundColor: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: InteractiveViewer(child: _foto(url))),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.pop(contexto),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _encabezado(AvistamientoModelo reporte) {
+    final tieneFoto = reporte.urlFotografia?.isNotEmpty ?? false;
+    final informacion = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          reporte.nombreAnimal,
+          style: const TextStyle(
+            color: TemaPatitas.colorMarronOscuro,
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 6),
+        DatoListadoPatitas(
+          icono: Icons.calendar_today_outlined,
+          colorIcono: EstiloListadoPatitas.naranja,
+          texto: 'Avistado: ${reporte.fechaVisible}',
+          destacado: true,
+        ),
+        if (reporte.sedeDetectada != null) ...[
+          const SizedBox(height: 5),
+          DatoListadoPatitas(
+            icono: Icons.location_on_outlined,
+            colorIcono: EstiloListadoPatitas.naranja,
+            texto: reporte.sedeDetectada!,
+          ),
+        ],
+      ],
+    );
+    if (!tieneFoto) {
+      return _tarjeta([
+        informacion,
+        const SizedBox(height: 10),
+        const DatoListadoPatitas(
+          icono: Icons.image_not_supported_outlined,
+          colorIcono: TemaPatitas.colorTextoSecundario,
+          texto: 'Fotografía pendiente de confirmación.',
+        ),
+        if (reporte.idUsuario == widget.perfil.idUsuario) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _cargando ? null : _completarFoto,
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: const Text('Completar foto pendiente'),
+          ),
+        ],
+      ]);
+    }
+    final url = reporte.urlFotografia!;
+    return _tarjeta([
+      LayoutBuilder(
+        builder: (context, limites) {
+          final apilar =
+              limites.maxWidth < 345 ||
+              MediaQuery.textScalerOf(context).scale(14) > 19;
+          final foto = SizedBox(
+            width: apilar ? double.infinity : limites.maxWidth * 0.43,
+            height: apilar ? 200 : 156,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _foto(url),
+                Positioned(
+                  right: 4,
+                  bottom: 4,
+                  child: IconButton(
+                    tooltip: 'Ampliar fotografía',
+                    onPressed: () => _ampliarFoto(url),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xB31F2937),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.fullscreen),
+                  ),
+                ),
+              ],
+            ),
+          );
+          return apilar
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [foto, const SizedBox(height: 12), informacion],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    foto,
+                    const SizedBox(width: 12),
+                    Expanded(child: informacion),
+                  ],
+                );
+        },
+      ),
+    ]);
+  }
+
+  Widget _ubicacion(AvistamientoModelo reporte) => _tarjeta([
+    _titulo(Icons.location_on_outlined, 'Ubicación del avistamiento'),
+    const SizedBox(height: 10),
+    TarjetaValidacionCampus(
+      dentroCampus: reporte.dentroCampus,
+      sedeDetectada: reporte.sedeDetectada,
+      zonaDetectada: reporte.zonaDetectada,
+      fueraZonaHabitual: reporte.fueraZonaHabitual,
+      zonaHabitualReferencia: reporte.zonaHabitualReferencia,
+      presentacionDetalle: true,
+    ),
+    if (reporte.tieneCoordenadasValidas) ...[
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        key: const ValueKey('como_llegar_detalle_avistamiento'),
+        onPressed: _calculandoRuta ? null : _trazarRutaAvistamiento,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: TemaPatitas.colorVerdeEsmeralda,
+          backgroundColor: TemaPatitas.colorVerdeClaro,
+          minimumSize: const Size(0, 48),
+          side: const BorderSide(color: TemaPatitas.colorVerdeEsmeralda),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        icon: _calculandoRuta
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.directions_walk_rounded),
+        label: Text(_calculandoRuta ? 'Calculando ruta…' : 'Cómo llegar'),
+      ),
+    ],
+    const SizedBox(height: 10),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        color: EstiloListadoPatitas.crema,
+        border: Border.all(color: EstiloListadoPatitas.borde),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ExpansionTile(
+        key: const ValueKey('datos_tecnicos_avistamiento'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        textColor: TemaPatitas.colorMarronOscuro,
+        collapsedTextColor: TemaPatitas.colorMarronOscuro,
+        iconColor: TemaPatitas.colorMarronOscuro,
+        collapsedIconColor: TemaPatitas.colorMarronOscuro,
+        leading: const Icon(
+          Icons.settings_outlined,
+          color: EstiloListadoPatitas.naranja,
+        ),
+        title: const Text(
+          'Datos técnicos del reporte',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Coordenadas del reporte: ${reporte.coordenadas}'),
+          if (reporte.precisionMetros != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Precisión registrada: ±${reporte.precisionMetros!.toStringAsFixed(1)} m',
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            TarjetaValidacionCampus.explicacionTecnica(reporte.dentroCampus),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'La sede y el sector corresponden a la coordenada registrada. La comparación queda pendiente cuando no existe una zona habitual de referencia para ese reporte.',
+          ),
+        ],
+      ),
+    ),
+  ]);
+
   @override
   Widget build(BuildContext context) {
     final reporte = _reporte;
     return Scaffold(
-      appBar: AppBar(title: const Text('Detalle del avistamiento')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(
-              reporte.nombreAnimal,
-              style: const TextStyle(
-                color: TemaPatitas.colorMarronOscuro,
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (reporte.urlFotografia?.isNotEmpty ?? false)
-              Image.network(
-                reporte.urlFotografia!,
-                height: 240,
-                fit: BoxFit.contain,
-                errorBuilder: (_, error, traza) =>
-                    const Text('La fotografía no se pudo cargar.'),
-              )
-            else
-              const Text('Fotografía pendiente de confirmación.'),
-            if (!(reporte.urlFotografia?.isNotEmpty ?? false) &&
-                reporte.idUsuario == widget.perfil.idUsuario)
-              OutlinedButton.icon(
-                onPressed: _cargando ? null : _completarFoto,
-                icon: const Icon(Icons.add_a_photo_outlined),
-                label: const Text('Completar foto pendiente'),
-              ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: TemaPatitas.colorBordeCampo),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Datos del avistamiento',
-                    style: TextStyle(
-                      color: TemaPatitas.colorMarronOscuro,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
+      appBar: AppBar(
+        title: const Text('Detalle del avistamiento'),
+        backgroundColor: TemaPatitas.colorCremaFondo,
+        foregroundColor: TemaPatitas.colorMarronOscuro,
+      ),
+      body: FondoListadoPatitas(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _encabezado(reporte),
+                const SizedBox(height: 12),
+                _ubicacion(reporte),
+                const SizedBox(height: 12),
+                _tarjeta([
+                  _titulo(
+                    Icons.chat_bubble_outline,
+                    'Observaciones del reporte',
                   ),
                   const SizedBox(height: 8),
-                  Text('Avistado: ${reporte.fechaVisible}'),
-                  const SizedBox(height: 6),
-                  Text('Coordenadas del reporte: ${reporte.coordenadas}'),
-                  if (reporte.precisionMetros != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Precisión registrada: ±${reporte.precisionMetros!.toStringAsFixed(1)} m',
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (reporte.tieneCoordenadasValidas) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const ValueKey('como_llegar_detalle_avistamiento'),
-                onPressed: _calculandoRuta ? null : _trazarRutaAvistamiento,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: TemaPatitas.colorVerdeEsmeralda,
-                  backgroundColor: TemaPatitas.colorVerdeClaro,
-                  minimumSize: const Size(0, 48),
-                  side: const BorderSide(
-                    color: TemaPatitas.colorVerdeEsmeralda,
+                  Text(
+                    reporte.observaciones.isEmpty
+                        ? 'Sin observaciones adicionales.'
+                        : reporte.observaciones,
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE4F2FC),
+                    border: Border.all(color: const Color(0xFF9FCDEE)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline, color: Color(0xFF164E83)),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'La ubicación corresponde al momento del avistamiento, no a la posición actual del animal.',
+                          style: TextStyle(color: Color(0xFF164E83)),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                icon: _calculandoRuta
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.directions_walk_rounded),
-                label: Text(
-                  _calculandoRuta ? 'Calculando ruta…' : 'Cómo llegar',
+                if (widget.perfil.activo &&
+                    reporte.idUsuario == widget.perfil.idUsuario &&
+                    (reporte.urlFotografia?.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 12),
+                  TarjetaIdentificacionFotografica(
+                    idAvistamiento: reporte.id,
+                    alConfirmar: (actualizado) =>
+                        setState(() => _reporte = actualizado),
+                  ),
+                ],
+                if (_error != null)
+                  Text(_error!, style: const TextStyle(color: Colors.red)),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _cargando ? null : _abrirFicha,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: EstiloListadoPatitas.naranja,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: const Icon(Icons.pets),
+                  label: Text(
+                    _cargando ? 'Consultando…' : 'Abrir ficha del animal',
+                  ),
                 ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            TarjetaValidacionCampus(
-              dentroCampus: reporte.dentroCampus,
-              sedeDetectada: reporte.sedeDetectada,
-              zonaDetectada: reporte.zonaDetectada,
-              fueraZonaHabitual: reporte.fueraZonaHabitual,
-              zonaHabitualReferencia: reporte.zonaHabitualReferencia,
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              reporte.observaciones.isEmpty
-                  ? 'Sin observaciones adicionales.'
-                  : reporte.observaciones,
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Es un reporte de la comunidad con fecha y hora; no representa la ubicación actual del animal. La sede y el sector corresponden a la coordenada registrada. La comparación queda pendiente cuando no existe una zona habitual de referencia para ese reporte.',
-            ),
-            if (widget.perfil.activo &&
-                reporte.idUsuario == widget.perfil.idUsuario &&
-                (reporte.urlFotografia?.isNotEmpty ?? false))
-              TarjetaIdentificacionFotografica(
-                idAvistamiento: reporte.id,
-                alConfirmar: (actualizado) =>
-                    setState(() => _reporte = actualizado),
-              ),
-            if (_error != null)
-              Text(_error!, style: const TextStyle(color: Colors.red)),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _cargando ? null : _abrirFicha,
-              icon: const Icon(Icons.pets),
-              label: Text(
-                _cargando ? 'Consultando…' : 'Abrir ficha del animal',
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

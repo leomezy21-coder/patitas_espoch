@@ -71,6 +71,111 @@ class ProveedorGeocercasMemoria implements ProveedorGeocercas {
 }
 
 void main() {
+  const perfilDetalle = PerfilUsuarioModelo(
+    idUsuario: 'usuario-lector',
+    idRol: 1,
+    rol: RolUsuario.usuarioGeneral,
+    nombreCompleto: 'Prueba',
+    correo: 'prueba@espoch.edu.ec',
+    activo: true,
+  );
+
+  testWidgets('AVI-01 detalle accesible a 320x568 y texto al 200 por ciento', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final reporte = AvistamientoModelo(
+      id: 'detalle-largo',
+      idAnimal: 'animal',
+      nombreAnimal: 'Animal comunitario con nombre muy largo',
+      observaciones: 'Observación de la comunidad que se debe conservar.',
+      latitud: -1.6548,
+      longitud: -78.6795,
+      precisionMetros: 15.9,
+      fecha: DateTime.utc(2026, 11, 16, 14),
+      dentroCampus: true,
+      sedeDetectada: 'Campus Matriz ESPOCH',
+      zonaDetectada: 'Área Este',
+      fueraZonaHabitual: true,
+      zonaHabitualReferencia: 'Facultad de Informática y Electrónica',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: PantallaDetalleAvistamiento(
+          avistamiento: reporte,
+          perfil: perfilDetalle,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Fuera de su zona habitual'), findsOneWidget);
+    expect(
+      find.text('Observación de la comunidad que se debe conservar.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Coordenadas del reporte:'), findsNothing);
+    final datos = find.byKey(const ValueKey('datos_tecnicos_avistamiento'));
+    await tester.ensureVisible(datos);
+    await tester.tap(datos);
+    await tester.pumpAndSettle();
+    expect(find.text('Precisión registrada: ±15.9 m'), findsOneWidget);
+    expect(
+      find.text('Coordenadas del reporte: ${reporte.coordenadas}'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Abrir ficha del animal'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'AVI-01 sin coordenadas validas conserva datos y no ofrece ruta',
+    (tester) async {
+      final reporte = AvistamientoModelo(
+        id: 'sin-coordenadas',
+        idAnimal: 'animal',
+        nombreAnimal: 'Canela',
+        observaciones: '',
+        latitud: 0,
+        longitud: 0,
+        fecha: DateTime.utc(2026, 11, 16),
+        dentroCampus: null,
+        fueraZonaHabitual: null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaDetalleAvistamiento(
+            avistamiento: reporte,
+            perfil: perfilDetalle,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('como_llegar_detalle_avistamiento')),
+        findsNothing,
+      );
+      expect(find.text('Validación del campus pendiente'), findsOneWidget);
+      expect(
+        find.text('Comparación con zona habitual pendiente'),
+        findsOneWidget,
+      );
+      expect(find.text('Sin observaciones adicionales.'), findsOneWidget);
+      expect(
+        find.text('Fotografía pendiente de confirmación.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   late ProveedorGeocercasMemoria proveedor;
   setUp(() {
     proveedor = ProveedorGeocercasMemoria();
@@ -363,7 +468,10 @@ void main() {
         find.text('Comparación con zona habitual pendiente'),
         findsOneWidget,
       );
-      expect(find.textContaining('Zona de referencia del reporte:'), findsNothing);
+      expect(
+        find.textContaining('Zona de referencia del reporte:'),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );

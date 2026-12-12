@@ -564,6 +564,11 @@ void main() {
       await tester.tap(marcador);
       await tester.pumpAndSettle();
       expect(find.text('Detalle del avistamiento'), findsOneWidget);
+      expect(find.textContaining('Coordenadas del reporte:'), findsNothing);
+      final datos = find.byKey(const ValueKey('datos_tecnicos_avistamiento'));
+      await tester.ensureVisible(datos);
+      await tester.tap(datos);
+      await tester.pumpAndSettle();
       expect(find.textContaining('Coordenadas del reporte:'), findsOneWidget);
     },
   );
