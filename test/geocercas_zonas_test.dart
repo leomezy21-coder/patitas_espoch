@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:patitas_espoch/modelos/geocerca_modelo.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
@@ -38,6 +39,7 @@ Map<String, dynamic> zona() => {
 
 class ProveedorGeocercasMemoria implements ProveedorGeocercas {
   bool fallar = false;
+  List<GeocercaModelo> adicionales = [];
   @override
   Future<List<GeocercaModelo>> listar() async {
     if (fallar) throw const ErrorGeocercas('Error de prueba');
@@ -54,6 +56,7 @@ class ProveedorGeocercasMemoria implements ProveedorGeocercas {
         'nivel': 'campus',
       }),
       GeocercaModelo.desdeMapa(zona()),
+      ...adicionales,
     ];
   }
 
@@ -220,6 +223,113 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'MAP: leyenda de Tunshi coincide con el mapa y es independiente del interruptor',
+    (tester) async {
+      proveedor.adicionales = [
+        GeocercaModelo.desdeMapa({
+          ...zona(),
+          'id_zona': 'sector-tunshi-2',
+          'codigo': 'T2',
+          'nombre': 'Segundo sector de prueba',
+        }),
+        GeocercaModelo.desdeMapa({
+          ...zona(),
+          'id_zona': 'sector-matriz',
+          'codigo': 'S1',
+          'sede': 'matriz',
+          'nombre': 'Sector Matriz de prueba',
+          'color': '#377fc8',
+        }),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VistaMapaCampus(
+              perfil: perfilDetalle,
+              proveedorTeselas: ProveedorTeselasMemoria(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final boton = find.byKey(const Key('boton_ver_sectores_mapa'));
+      expect(find.text('Ver sectores (1)'), findsOneWidget);
+      await tester.ensureVisible(boton);
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('Sectores de Campus Matriz'), findsOneWidget);
+      expect(find.text('S1 · Sector Matriz de prueba'), findsOneWidget);
+      final colorMatriz =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('color_sector_sector-matriz')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(colorMatriz.color, const Color(0xFF377FC8));
+      await tester.tap(find.byTooltip('Cerrar sectores'));
+      await tester.pumpAndSettle();
+      final tunshi = find.byKey(const ValueKey('sede_tunshi'));
+      await tester.ensureVisible(tunshi);
+      await tester.tap(tunshi);
+      await tester.pumpAndSettle();
+      final capa = tester.widget<PolygonLayer>(
+        find.byWidgetPredicate((w) => w is PolygonLayer),
+      );
+      expect(capa.polygons.length, 3);
+      final colores = capa.polygons.skip(1).map((p) => p.borderColor).toSet();
+      expect(colores.length, 2);
+      await tester.ensureVisible(boton);
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('Sectores de Tunshi'), findsOneWidget);
+      expect(find.text('2 sectores delimitados'), findsOneWidget);
+      expect(find.text('S1 · Sector Matriz de prueba'), findsNothing);
+      final color1 =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('color_sector_sector-tunshi')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      final color2 =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('color_sector_sector-tunshi-2')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(color1.color, isNot(color2.color));
+      expect(colores, {color1.color, color2.color});
+      await tester.tap(find.byTooltip('Cerrar sectores'));
+      await tester.pumpAndSettle();
+      final interruptor = find.widgetWithText(
+        SwitchListTile,
+        'Mostrar sectores',
+      );
+      await tester.ensureVisible(interruptor);
+      await tester.tap(interruptor);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<PolygonLayer>(
+              find.byWidgetPredicate((w) => w is PolygonLayer),
+            )
+            .polygons
+            .length,
+        1,
+      );
+      await tester.ensureVisible(boton);
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('Sectores ocultos en el mapa.'), findsOneWidget);
+      expect(find.text('T1 · Sector de prueba'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cerrar sectores'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'Error de carga de sectores permite reintentar sin habilitar guardar',
     (tester) async {

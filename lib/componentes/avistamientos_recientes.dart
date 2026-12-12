@@ -18,6 +18,8 @@ class AvistamientosRecientes extends StatefulWidget {
   final int limite;
   final int maximoVisible;
   final bool estiloInicio;
+  final String descripcionTarjetas;
+  final String avisoTarjetas;
   final ValueChanged<List<AvistamientoModelo>>? alCargar;
   final TileProvider? proveedorTeselasMapa;
 
@@ -28,6 +30,9 @@ class AvistamientosRecientes extends StatefulWidget {
     this.limite = 5,
     this.maximoVisible = 5,
     this.estiloInicio = false,
+    this.descripcionTarjetas =
+        'Descubre dónde fueron vistos nuestros amigos del campus.',
+    this.avisoTarjetas = 'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
     this.alCargar,
     this.proveedorTeselasMapa,
   });
@@ -408,11 +413,11 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'Últimos Avistamientos',
                   style: TextStyle(
                     fontSize: 18,
@@ -420,10 +425,10 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                     color: TemaPatitas.colorMarronOscuro,
                   ),
                 ),
-                SizedBox(height: 3),
+                const SizedBox(height: 3),
                 Text(
-                  'Descubre dónde fueron vistos nuestros amigos del campus.',
-                  style: TextStyle(
+                  widget.descripcionTarjetas,
+                  style: const TextStyle(
                     fontSize: 14,
                     color: TemaPatitas.colorTextoSecundario,
                   ),
@@ -479,15 +484,15 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: const Color(0xFFA8D5F5)),
         ),
-        child: const Row(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline, color: Color(0xFF164B80), size: 20),
-            SizedBox(width: 8),
+            const Icon(Icons.info_outline, color: Color(0xFF164B80), size: 20),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
-                style: TextStyle(fontSize: 14, color: Color(0xFF164B80)),
+                widget.avisoTarjetas,
+                style: const TextStyle(fontSize: 14, color: Color(0xFF164B80)),
               ),
             ),
           ],

@@ -112,7 +112,54 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
     }
   }
 
+  // Paleta de presentación local; no altera el catálogo ni las geometrías.
+  static const _coloresTunshi = <Color>[
+    Color(0xFF377FC8),
+    Color(0xFFE98A36),
+    Color(0xFFD84F7F),
+    Color(0xFF169D92),
+    Color(0xFFD6A619),
+    Color(0xFF659F47),
+    Color(0xFF9560C4),
+    Color(0xFF65B4DE),
+    Color(0xFFAA7043),
+    Color(0xFFD95150),
+  ];
+
+  List<GeocercaModelo> _sectoresDe(String sede) {
+    final sectores = _geocercas
+        .where((z) => !z.esCampus && z.sede == sede)
+        .toList();
+    if (sede == 'tunshi') {
+      // Orden estable aun si el servidor cambia el orden de sus filas.
+      int? numero(GeocercaModelo zona) {
+        final coincidencia = RegExp(
+          r'^T(\d+)$',
+          caseSensitive: false,
+        ).firstMatch(zona.codigo);
+        return int.tryParse(coincidencia?.group(1) ?? '');
+      }
+
+      sectores.sort((a, b) {
+        final na = numero(a);
+        final nb = numero(b);
+        if (na != null && nb != null && na != nb) return na.compareTo(nb);
+        if (na != null && nb == null) return -1;
+        if (na == null && nb != null) return 1;
+        final codigo = a.codigo.compareTo(b.codigo);
+        return codigo != 0 ? codigo : a.id.compareTo(b.id);
+      });
+    }
+    return sectores;
+  }
+
   Color _colorGeocerca(GeocercaModelo zona) {
+    if (!zona.esCampus && zona.sede == 'tunshi') {
+      final indice = _sectoresDe('tunshi').indexWhere((z) => z.id == zona.id);
+      if (indice >= 0 && indice < _coloresTunshi.length) {
+        return _coloresTunshi[indice];
+      }
+    }
     final valor = int.tryParse(zona.color.replaceFirst('#', ''), radix: 16);
     return Color(0xFF000000 | (valor ?? 0x17835B));
   }
@@ -171,60 +218,148 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
         ),
     ],
   );
-  Widget _construirLeyendaSectores() => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: TemaPatitas.colorBordeCampo),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Sectores del campus',
-          style: TextStyle(
-            color: TemaPatitas.colorMarronOscuro,
-            fontWeight: FontWeight.w800,
-            fontSize: 14,
+  Widget _construirBotonSectores() {
+    final cantidad = _sectoresDe(_sede).length;
+    return OutlinedButton.icon(
+      key: const Key('boton_ver_sectores_mapa'),
+      onPressed: _mostrarLeyendaSectores,
+      icon: const Icon(Icons.layers_outlined, size: 20),
+      label: Text('Ver sectores ($cantidad)'),
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: TemaPatitas.colorVerdeEsmeralda,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+    );
+  }
+
+  Future<void> _mostrarLeyendaSectores() async {
+    final sectores = _sectoresDe(_sede);
+    final nombreCampus = _sede == 'matriz' ? 'Campus Matriz' : 'Tunshi';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (contexto) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(contexto).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(
+                        Icons.layers_outlined,
+                        color: TemaPatitas.colorNaranjaPrimario,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sectores de $nombreCampus',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: TemaPatitas.colorMarronOscuro,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${sectores.length} ${sectores.length == 1 ? 'sector delimitado' : 'sectores delimitados'}',
+                            style: const TextStyle(
+                              color: TemaPatitas.colorTextoSecundario,
+                            ),
+                          ),
+                          if (!_mostrarSectores)
+                            const Text('Sectores ocultos en el mapa.'),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Cerrar sectores',
+                      onPressed: () => Navigator.of(contexto).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  itemCount: sectores.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (contexto, indice) {
+                    final zona = sectores[indice];
+                    final codigo =
+                        RegExp(
+                          r'^[ST]\d+$',
+                          caseSensitive: false,
+                        ).hasMatch(zona.codigo)
+                        ? '${zona.codigo} · '
+                        : '';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            key: ValueKey('color_sector_${zona.id}'),
+                            width: 20,
+                            height: 20,
+                            margin: const EdgeInsets.only(top: 2),
+                            decoration: BoxDecoration(
+                              color: _colorGeocerca(zona),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: Colors.black38),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '$codigo${zona.nombre}',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                color: TemaPatitas.colorTextoPrincipal,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
-        for (final zona in _geocercas.where(
-          (z) => !z.esCampus && z.sede == _sede,
-        ))
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 14,
-                  height: 14,
-                  margin: const EdgeInsets.only(top: 3),
-                  decoration: BoxDecoration(
-                    color: _colorGeocerca(zona),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Colors.black38),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${zona.codigo.startsWith('S') ? zona.codigo : '●'} · ${zona.nombre}',
-                    style: const TextStyle(
-                      color: TemaPatitas.colorTextoPrincipal,
-                      fontSize: 13,
-                      height: 1.3,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
+  // Con texto grande, la acción va debajo del mapa para no tapar sus controles.
+  bool get _leyendaFueraDelMapa =>
+      MediaQuery.textScalerOf(context).scale(14) > 19 ||
+      MediaQuery.sizeOf(context).width < 360;
 
   bool _solicitandoUbicacion = false;
   UbicacionUsuarioCampus? _ubicacionUsuario;
@@ -518,10 +653,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                 ),
               ],
 
-              if (_mostrarSectores &&
-                  _geocercas.any((z) => !z.esCampus && z.sede == _sede)) ...[
-                const SizedBox(height: 12),
-                _construirLeyendaSectores(),
+              if (_leyendaFueraDelMapa && _sectoresDe(_sede).isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _construirBotonSectores(),
+                ),
               ],
 
               // Mantener el aviso de errores de OpenStreetMap
@@ -998,6 +1135,17 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
               ],
             ),
 
+            if (!_leyendaFueraDelMapa && _sectoresDe(_sede).isNotEmpty)
+              Positioned(
+                left: 10,
+                right: 74,
+                top: 10,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _construirBotonSectores(),
+                ),
+              ),
+
             // Controles flotantes del mapa (centrar campus, mi ubicacion y zoom)
             Positioned(
               right: 10,
@@ -1459,18 +1607,17 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
       AvistamientosRecientes(
         perfil: widget.perfil,
         limite: 50,
+        estiloInicio: true,
+        maximoVisible: 3,
+        descripcionTarjetas: 'Reportes de toda la comunidad, independientemente del campus seleccionado.',
+        avisoTarjetas:
+            'Los animales NO llevan collares ni dispositivos GPS. Los marcadores verdes muestran '
+            'el último avistamiento por animal dentro de los 50 reportes recientes consultados. '
+            'Toca un marcador para ver su fecha y abrir la ficha. Los perímetros y sectores se consultan en el servidor; la clasificación corresponde a cada reporte, no a una ubicación en tiempo real.',
         proveedorTeselasMapa: widget.proveedorTeselas,
         alCargar: (lista) {
           if (mounted) setState(() => _avistamientos = lista);
         },
-      ),
-      const Padding(
-        padding: EdgeInsets.all(12),
-        child: Text(
-          'Los animales NO llevan collares ni dispositivos GPS. Los marcadores verdes muestran '
-          'el último avistamiento por animal dentro de los 50 reportes recientes consultados. '
-          'Toca un marcador para ver su fecha y abrir la ficha. Los perímetros y sectores se consultan en el servidor; la clasificación corresponde a cada reporte, no a una ubicación en tiempo real.',
-        ),
       ),
     ],
   );

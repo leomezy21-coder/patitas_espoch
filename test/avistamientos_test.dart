@@ -721,6 +721,81 @@ void main() {
     );
   });
   testWidgets(
+    'MAP: tres tarjetas iniciales, consulta de 50 y marcadores independientes de la expansion',
+    (tester) async {
+      avistamientos.reportes = [
+        for (var i = 1; i <= 51; i++)
+          AvistamientoModelo(
+            id: 'map$i',
+            idAnimal: i == 50
+                ? '44444444-4444-4444-8444-444444444444'
+                : idAnimal,
+            nombreAnimal: i == 50 ? 'Segundo animal' : 'Canela',
+            observaciones: '',
+            latitud: -1.6548,
+            longitud: -78.6795,
+            fecha: DateTime(2026, 12, 12, 12).subtract(Duration(minutes: i)),
+            sedeDetectada: 'Campus Matriz ESPOCH',
+            zonaDetectada: 'Área Este',
+          ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VistaMapaCampus(
+              perfil: perfil,
+              proveedorTeselas: ProveedorTeselasMemoria(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Reportes de toda la comunidad, independientemente del campus seleccionado.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('avistamiento_map1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_map3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_map4')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('marcador_avistamiento_map50')),
+        findsOneWidget,
+      );
+      expect(find.text('Campus Matriz ESPOCH · Área Este'), findsNWidgets(3));
+      final alternar = find.byKey(
+        const ValueKey('alternar_avistamientos_inicio'),
+      );
+      await tester.ensureVisible(alternar);
+      await tester.pumpAndSettle();
+      await tester.tap(alternar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('avistamiento_map50')), findsOneWidget);
+      expect(find.byKey(const ValueKey('avistamiento_map51')), findsNothing);
+      await tester.ensureVisible(alternar);
+      await tester.pumpAndSettle();
+      await tester.tap(alternar);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('avistamiento_map4')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('marcador_avistamiento_map50')),
+        findsOneWidget,
+      );
+      expect(ubicacion.llamadasObtenerPosicion, 0);
+      expect(tester.takeException(), isNull);
+      final ruta = find.byKey(const ValueKey('como_llegar_avistamiento_map1'));
+      await tester.ensureVisible(ruta);
+      await tester.pumpAndSettle();
+      await tester.tap(ruta);
+      await tester.pumpAndSettle();
+      expect(rutas.llamadasCalcular, 1);
+      expect(find.text('Ruta hacia Canela'), findsOneWidget);
+      expect(find.byKey(const Key('marcador_destino_ruta')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'Mapa usa solo el ultimo reporte por animal y abre el detalle fechado',
     (tester) async {
       avistamientos.reportes = [reporte('anterior', 20), reporte('ultimo', 2)];
