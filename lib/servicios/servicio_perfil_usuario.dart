@@ -23,6 +23,10 @@ class ResumenAvistamientoPersonal {
   final String observaciones;
   final DateTime fecha;
   final bool? dentroCampus;
+  final String? urlFotografia;
+  final String? sedeDetectada;
+  final String? zonaDetectada;
+  final bool datosAmpliadosDisponibles;
 
   const ResumenAvistamientoPersonal({
     required this.id,
@@ -31,15 +35,87 @@ class ResumenAvistamientoPersonal {
     required this.observaciones,
     required this.fecha,
     required this.dentroCampus,
+    this.urlFotografia,
+    this.sedeDetectada,
+    this.zonaDetectada,
+    this.datosAmpliadosDisponibles = true,
   });
+
+  factory ResumenAvistamientoPersonal.desdeMapa(
+    Map<String, dynamic> fila, {
+    bool datosAmpliadosDisponibles = true,
+  }) {
+    final id = fila['id_avistamiento']?.toString().trim() ?? '';
+    final fecha = DateTime.tryParse(
+      fila['fecha_avistamiento']?.toString() ?? '',
+    );
+    final dentroCampus = fila['dentro_campus'];
+    if (id.isEmpty ||
+        fecha == null ||
+        (dentroCampus != null && dentroCampus is! bool)) {
+      throw const FormatException(
+        'Avistamiento con identificador, fecha o geocerca inválidos.',
+      );
+    }
+    String? nombreRelacion(Object? relacion) {
+      final nombre = relacion is Map
+          ? relacion['nombre']?.toString().trim()
+          : null;
+      return nombre == null || nombre.isEmpty ? null : nombre;
+    }
+
+    final fotos = fila['fotos'];
+    final urls = <String>[];
+    final listaFotos = fotos is List
+        ? fotos
+        : fotos is Map
+        ? [fotos]
+        : const [];
+    if (listaFotos.isNotEmpty) {
+      for (final foto in listaFotos) {
+        if (foto is! Map) continue;
+        final url = foto['url_fotografia'];
+        if (url is! String) continue;
+        final uri = Uri.tryParse(url.trim());
+        if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty) {
+          urls.add(uri.toString());
+        }
+      }
+    }
+    // Los reportes nuevos tienen una foto; si existen varias, elección estable.
+    urls.sort();
+    return ResumenAvistamientoPersonal(
+      id: id,
+      idAnimal: fila['id_animal']?.toString(),
+      nombreAnimal: nombreRelacion(fila['animal']) ?? 'Animal comunitario',
+      observaciones: fila['observaciones']?.toString() ?? '',
+      fecha: fecha,
+      dentroCampus: dentroCampus as bool?,
+      urlFotografia: urls.isEmpty ? null : urls.first,
+      sedeDetectada: nombreRelacion(fila['campus']),
+      zonaDetectada: nombreRelacion(fila['sector']),
+      datosAmpliadosDisponibles: datosAmpliadosDisponibles,
+    );
+  }
 
   String get fechaVisible {
     final local = fecha.toLocal();
-
+    const meses = [
+      'ene.',
+      'feb.',
+      'mar.',
+      'abr.',
+      'may.',
+      'jun.',
+      'jul.',
+      'ago.',
+      'sep.',
+      'oct.',
+      'nov.',
+      'dic.',
+    ];
     String dos(int valor) => valor.toString().padLeft(2, '0');
-
-    return '${dos(local.day)}/${dos(local.month)}/'
-        '${local.year} · '
+    return '${local.day} ${meses[local.month - 1]} ${local.year} · '
         '${dos(local.hour)}:${dos(local.minute)}';
   }
 }
@@ -142,83 +218,121 @@ abstract final class ServicioPerfilUsuario {
     return avistamiento;
   }
 
+  // Une las fotos autorizadas a una página de registros propios. Una respuesta
+  // incompleta no se confunde con una ausencia confirmada de fotografía.
+  static List<ResumenAvistamientoPersonal> interpretarPaginaAvistamientos(
+    List<Map<String, dynamic>> filas,
+    Object? fotos, {
+    required bool datosAmpliadosDisponibles,
+  }) {
+    return filas
+        .map((fila) {
+          final id = fila['id_avistamiento']?.toString();
+          final recibida = fotos is Map && fotos.containsKey(id);
+          final url = fotos is Map ? fotos[id] : null;
+          final uri = url is String ? Uri.tryParse(url.trim()) : null;
+          final valida =
+              uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+          return ResumenAvistamientoPersonal.desdeMapa(
+            {
+              ...fila,
+              'fotos': valida
+                  ? [
+                      {'url_fotografia': uri.toString()},
+                    ]
+                  : [],
+            },
+            datosAmpliadosDisponibles:
+                datosAmpliadosDisponibles &&
+                recibida &&
+                (url == null || valida),
+          );
+        })
+        .toList(growable: false);
+  }
+
   static Future<List<ResumenAvistamientoPersonal>> obtenerMisAvistamientos(
     String idUsuario,
   ) async {
     if (!ConfiguracionSupabase.estaInicializado) {
       throw StateError('Supabase no está inicializado.');
     }
-
     final cliente = Supabase.instance.client;
-
-    if (cliente.auth.currentSession == null ||
-        cliente.auth.currentUser?.id != idUsuario) {
-      throw StateError('No existe una sesión válida.');
+    void validarSesion() {
+      if (cliente.auth.currentSession == null ||
+          cliente.auth.currentUser?.id != idUsuario) {
+        throw StateError('No existe una sesión válida.');
+      }
     }
 
-    final avistamientos = <ResumenAvistamientoPersonal>[];
-
+    const camposBase =
+        'id_avistamiento,id_animal,fecha_avistamiento,observaciones,dentro_campus,animal:animales(nombre)';
+    const camposAmpliados =
+        '$camposBase,'
+        'campus:zonas!avistamientos_id_campus_detectado_fkey(nombre),'
+        'sector:zonas!avistamientos_id_zona_detectada_fkey(nombre)';
     const tamanioPagina = 100;
-    int inicio = 0;
-
-    while (true) {
-      final datos = await cliente
-          .from('avistamientos')
-          .select('''
-          id_avistamiento,
-          id_animal,
-          fecha_avistamiento,
-          observaciones,
-          dentro_campus,
-          animal:animales(nombre)
-        ''')
-          .eq('id_usuario', idUsuario)
-          .order('fecha_avistamiento', ascending: false)
-          .order('id_avistamiento', ascending: false)
-          .range(inicio, inicio + tamanioPagina - 1);
-
-      for (final fila in datos) {
-        final id = fila['id_avistamiento']?.toString().trim() ?? '';
-        final fecha = DateTime.tryParse(
-          fila['fecha_avistamiento']?.toString() ?? '',
-        );
-        final dentroCampus = fila['dentro_campus'];
-        if (id.isEmpty ||
-            fecha == null ||
-            (dentroCampus != null && dentroCampus is! bool)) {
-          throw const FormatException(
-            'Avistamiento con identificador, fecha o geocerca inválidos.',
+    Future<List<ResumenAvistamientoPersonal>> consultar(bool ampliado) async {
+      final avistamientos = <ResumenAvistamientoPersonal>[];
+      var inicio = 0;
+      while (true) {
+        validarSesion();
+        final datos = await cliente
+            .from('avistamientos')
+            .select(ampliado ? camposAmpliados : camposBase)
+            .eq('id_usuario', idUsuario)
+            .order('fecha_avistamiento', ascending: false)
+            .order('id_avistamiento', ascending: false)
+            .range(inicio, inicio + tamanioPagina - 1);
+        validarSesion();
+        if (datos.isNotEmpty) {
+          Object? fotos;
+          try {
+            fotos = await cliente.rpc(
+              'patitas_fotos_mis_avistamientos',
+              params: {
+                'p_ids': datos.map((fila) => fila['id_avistamiento']).toList(),
+              },
+            );
+          } on Exception {
+            // La evidencia complementaria no debe bloquear el historial básico.
+            // El modelo indica que faltan datos; el usuario puede reintentar.
+          }
+          validarSesion();
+          avistamientos.addAll(
+            interpretarPaginaAvistamientos(
+              datos,
+              fotos,
+              datosAmpliadosDisponibles: ampliado,
+            ),
           );
         }
-
-        final animal = fila['animal'];
-
-        final nombre = animal is Map
-            ? animal['nombre']?.toString().trim()
-            : null;
-
-        avistamientos.add(
-          ResumenAvistamientoPersonal(
-            id: id,
-            idAnimal: fila['id_animal']?.toString(),
-            nombreAnimal: nombre == null || nombre.isEmpty
-                ? 'Animal comunitario'
-                : nombre,
-            observaciones: fila['observaciones']?.toString() ?? '',
-            fecha: fecha,
-            dentroCampus: dentroCampus as bool?,
-          ),
-        );
+        if (datos.length < tamanioPagina) break;
+        inicio += tamanioPagina;
       }
-
-      if (datos.length < tamanioPagina) {
-        break;
-      }
-
-      inicio += tamanioPagina;
+      validarSesion();
+      return List<ResumenAvistamientoPersonal>.unmodifiable(avistamientos);
     }
 
-    return List<ResumenAvistamientoPersonal>.unmodifiable(avistamientos);
+    validarSesion();
+    try {
+      return await consultar(true);
+    } on PostgrestException catch (error) {
+      // No ampliar permisos. Si una relación no está expuesta, recuperar
+      // desde cero el historial básico con la consulta anterior y avisar.
+      // Fallos de red y errores ajenos a relaciones/permisos se propagan.
+      if (![
+        '42501',
+        'PGRST200',
+        'PGRST201',
+        'PGRST204',
+        '42703',
+        '42P01',
+      ].contains(error.code)) {
+        rethrow;
+      }
+      return consultar(false);
+    }
   }
 
   static Future<EstadisticasPerfil> obtenerEstadisticas(

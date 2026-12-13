@@ -605,7 +605,7 @@ void main() {
     },
   );
   testWidgets(
-    'Un fallo conserva datos y foto; reintento confirma una vez y abre Mis reportes',
+    'Un fallo conserva datos y foto; reintento confirma una vez y abre Mis animales registrados',
     (tester) async {
       proveedor.fallar = true;
       final png = base64Decode(
@@ -645,7 +645,7 @@ void main() {
       await tester.tap(find.text('Entendido'));
       await tester.pumpAndSettle();
       expect(find.byType(PantallaReportesAnimales), findsOneWidget);
-      expect(find.text('Mis reportes'), findsOneWidget);
+      expect(find.text('Mis animales registrados'), findsOneWidget);
       expect(find.text('Luna'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

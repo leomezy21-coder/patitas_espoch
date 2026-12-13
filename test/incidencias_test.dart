@@ -1122,6 +1122,10 @@ void main() {
         ),
       ];
 
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 1100);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
           home: PantallaGestionIncidencias(
@@ -1137,7 +1141,11 @@ void main() {
       // Identificar el listado desplazable de incidencias.
       final listadoIncidencias = find.descendant(
         of: find.byType(ListView),
-        matching: find.byType(Scrollable),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
       );
 
       expect(listadoIncidencias, findsOneWidget);
@@ -1168,7 +1176,7 @@ void main() {
 
       // Regresar al filtro de incidencias resueltas.
       final filtroResuelta = find.byKey(
-        const Key('filtro_incidencia_resuelta'),
+        const Key('indicador_incidencia_resuelta'),
       );
 
       await tester.scrollUntilVisible(
@@ -1196,7 +1204,7 @@ void main() {
 
       // Regresar a los filtros antes de continuar.
       await tester.scrollUntilVisible(
-        find.byKey(const Key('filtro_incidencia_en_atencion')),
+        find.byKey(const Key('indicador_incidencia_en_atencion')),
         -150.0,
         scrollable: listadoIncidencias,
       );
@@ -1204,7 +1212,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Filtrar por En atención (estado vacío con filtro)
-      await tester.tap(find.byKey(const Key('filtro_incidencia_en_atencion')));
+      await tester.tap(
+        find.byKey(const Key('indicador_incidencia_en_atencion')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.text('No hay incidencias con el filtro seleccionado.'),
@@ -1212,7 +1222,11 @@ void main() {
       );
 
       // Restablecer filtro
-      await tester.tap(find.text('Ver todas las incidencias'));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('mac_incidencias_ver_todas')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mac_incidencias_ver_todas')));
       await tester.pumpAndSettle();
       expect(find.text('Canela'), findsOneWidget);
 
@@ -1234,6 +1248,263 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'MAC: detalle personal muestra historial real y datos técnicos accesibles',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fecha = DateTime(2026, 11, 17, 14);
+      final registro = crearIncidenciaMuestra(
+        estado: EstadoIncidencia.resuelta,
+        historial: [
+          CambioEstadoIncidenciaModelo(
+            idHistorial: 'mac-fin',
+            idIncidencia: idIncidencia1,
+            estadoAnterior: EstadoIncidencia.enAtencion,
+            estadoNuevo: EstadoIncidencia.resuelta,
+            fechaCambio: fecha.add(const Duration(hours: 2)),
+            nombreCambiadoPor: 'Personal de prueba',
+          ),
+          CambioEstadoIncidenciaModelo(
+            idHistorial: 'mac-inicio',
+            idIncidencia: idIncidencia1,
+            estadoNuevo: EstadoIncidencia.reportada,
+            fechaCambio: fecha,
+          ),
+        ],
+      );
+      proveedorIncidencias.incidencias = [registro];
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: PantallaGestionIncidencias(
+            perfil: crearPerfil(RolUsuario.administrador),
+            soloPropias: true,
+            consultarPropias: (_) async => [registro],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final boton = find.byKey(
+        const Key('incidencia_ver_detalle_$idIncidencia1'),
+      );
+      await tester.scrollUntilVisible(
+        boton,
+        150,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle de la incidencia'), findsOneWidget);
+      expect(find.text('PAT-prueba'), findsNothing);
+      final tecnica = find.byKey(const ValueKey('detalle_incidencia_tecnica'));
+      await tester.ensureVisible(tecnica);
+      await tester.pumpAndSettle();
+      await tester.tap(tecnica);
+      await tester.pumpAndSettle();
+      expect(find.text('PAT-prueba'), findsOneWidget);
+      expect(find.text('Coordenadas GPS'), findsOneWidget);
+      expect(find.text('Registrada como Reportada'), findsOneWidget);
+      expect(find.text('En atención → Resuelta'), findsOneWidget);
+      expect(find.text('Reportada → En atención'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Registrada como Reportada')).dy,
+        lessThan(tester.getTopLeft(find.text('En atención → Resuelta')).dy),
+      );
+      expect(
+        find.byKey(const Key('detalle_cambiar_estado_$idIncidencia1')),
+        findsNothing,
+      );
+      final cerrar = find.byKey(const ValueKey('detalle_incidencia_cerrar'));
+      await tester.ensureVisible(cerrar);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cerrar).height, greaterThanOrEqualTo(48));
+      await tester.tap(cerrar);
+      await tester.pumpAndSettle();
+      expect(find.text('Detalle de la incidencia'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'MAC: detalle personal distingue error de historial vacío y permite reintentar',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 1100);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final registro = crearIncidenciaMuestra(historial: []);
+      // La consulta personal tiene datos, pero el proveedor de detalle aún falla.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaGestionIncidencias(
+            perfil: crearPerfil(RolUsuario.usuarioGeneral),
+            soloPropias: true,
+            consultarPropias: (_) async => [registro],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final boton = find.byKey(
+        const Key('incidencia_ver_detalle_$idIncidencia1'),
+      );
+      await tester.ensureVisible(boton);
+      await tester.pumpAndSettle();
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('No hay cambios de estado registrados.'), findsNothing);
+      final reintentar = find.byKey(
+        const ValueKey('detalle_incidencia_reintentar'),
+      );
+      await tester.ensureVisible(reintentar);
+      await tester.pumpAndSettle();
+      proveedorIncidencias.incidencias = [registro];
+      await tester.tap(reintentar);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No hay cambios de estado registrados.'),
+        findsOneWidget,
+      );
+      expect(reintentar, findsNothing);
+      expect(find.text('Estado inicial: Reportada.'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'MAC: historial personal conserva permisos, búsqueda y filtro de activas',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 1100);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final perfil = crearPerfil(RolUsuario.administrador);
+      final registros = [
+        crearIncidenciaMuestra(
+          id: idIncidencia1,
+          nombreAnimal: 'Canela',
+          tipo: TipoIncidencia.herido,
+        ),
+        crearIncidenciaMuestra(
+          id: idIncidencia2,
+          nombreAnimal: 'Copito',
+          estado: EstadoIncidencia.enAtencion,
+          tipo: TipoIncidencia.desorientado,
+        ),
+        crearIncidenciaMuestra(
+          id: idIncidencia3,
+          nombreAnimal: 'Michi',
+          estado: EstadoIncidencia.resuelta,
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaGestionIncidencias(
+            perfil: perfil,
+            soloPropias: true,
+            consultarPropias: (id) async {
+              expect(id, perfil.idUsuario);
+              return registros;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Mis incidencias'), findsOneWidget);
+      expect(find.byKey(const Key('exportar_google_sheets')), findsNothing);
+      expect(
+        find.byKey(const Key('incidencia_cambiar_estado_$idIncidencia1')),
+        findsNothing,
+      );
+      expect(proveedorIncidencias.consultasListado, 0);
+      expect(find.text('3 incidencias'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('mac_incidencias_activas')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 incidencias · Activas'), findsOneWidget);
+      final buscar = find.byKey(const ValueKey('mac_incidencias_buscar'));
+      await tester.enterText(buscar, 'desorientado');
+      await tester.pumpAndSettle();
+      expect(find.text('1 incidencia · Activas'), findsOneWidget);
+      expect(find.text('Copito'), findsOneWidget);
+      expect(find.text('Canela'), findsNothing);
+      await tester.enterText(buscar, '');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('indicador_incidencia_resuelta')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 incidencia · Resuelta'), findsOneWidget);
+      expect(find.text('Michi'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('indicador_incidencia_resuelta')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 incidencias'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('MAC: error no simula ausencia y estado vacío accesible', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var falla = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: PantallaGestionIncidencias(
+          perfil: crearPerfil(RolUsuario.usuarioGeneral),
+          soloPropias: true,
+          consultarPropias: (_) async {
+            if (falla) {
+              throw const ErrorIncidencias('Error de consulta de prueba');
+            }
+            return <IncidenciaModelo>[];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final lista = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    );
+    final reintentar = find.byKey(const Key('incidencias_reintentar'));
+    await tester.scrollUntilVisible(reintentar, 150, scrollable: lista);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(reintentar);
+    await tester.pumpAndSettle();
+    expect(find.text('Aún no tienes incidencias reportadas.'), findsNothing);
+    expect(reintentar.hitTestable(), findsOneWidget);
+    falla = false;
+    await tester.tap(reintentar);
+    await tester.pumpAndSettle();
+    final vacio = find.text('Aún no tienes incidencias reportadas.');
+    await tester.scrollUntilVisible(vacio, 100, scrollable: lista);
+    await tester.pumpAndSettle();
+    expect(vacio, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'RF-16: Personal autorizado y administrador avanzan estados reportada -> en_atencion -> resuelta, actualizan historial y manejan errores',

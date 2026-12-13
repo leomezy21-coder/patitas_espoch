@@ -10,11 +10,13 @@ import '../tema/tema_patitas.dart';
 class TarjetaAvistamientoIncidencia extends StatefulWidget {
   final IncidenciaModelo incidencia;
   final PerfilUsuarioModelo perfil;
+  final bool estiloPersonal;
 
   const TarjetaAvistamientoIncidencia({
     super.key,
     required this.incidencia,
     required this.perfil,
+    this.estiloPersonal = false,
   });
 
   @override
@@ -158,6 +160,26 @@ class _TarjetaAvistamientoIncidenciaEstado
     );
   }
 
+  String _fechaPersonal(DateTime fecha) {
+    final local = fecha.toLocal();
+    const meses = [
+      'ene.',
+      'feb.',
+      'mar.',
+      'abr.',
+      'may.',
+      'jun.',
+      'jul.',
+      'ago.',
+      'sep.',
+      'oct.',
+      'nov.',
+      'dic.',
+    ];
+    String dos(int valor) => valor.toString().padLeft(2, '0');
+    return '${local.day} ${meses[local.month - 1]} ${local.year} · ${dos(local.hour)}:${dos(local.minute)}';
+  }
+
   Widget _contenido(AvistamientoModelo reporte) {
     final colorZona = reporte.fueraZonaHabitual == true
         ? Colors.red.shade700
@@ -195,7 +217,9 @@ class _TarjetaAvistamientoIncidenciaEstado
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    reporte.fechaVisible,
+                    widget.estiloPersonal
+                        ? _fechaPersonal(reporte.fecha)
+                        : reporte.fechaVisible,
                     style: const TextStyle(
                       color: TemaPatitas.colorTextoSecundario,
                       fontSize: 12,
@@ -220,7 +244,8 @@ class _TarjetaAvistamientoIncidenciaEstado
                       ),
                     ),
                   ],
-                  if (reporte.tieneCoordenadasValidas) ...[
+                  if (reporte.tieneCoordenadasValidas &&
+                      !widget.estiloPersonal) ...[
                     const SizedBox(height: 4),
                     Text(
                       reporte.coordenadas,

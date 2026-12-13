@@ -1484,6 +1484,33 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
           ContadoresPerfil(
             key: ValueKey(perfil.idUsuario),
             idUsuario: perfil.idUsuario,
+            alAbrirAvistamientos: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => PantallaMisAvistamientos(perfil: perfil),
+                ),
+              );
+            },
+            alAbrirIncidencias: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => PantallaGestionIncidencias(
+                    perfil: perfil,
+                    soloPropias: true,
+                  ),
+                ),
+              );
+            },
+            alAbrirAnimales: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => PantallaReportesAnimales(
+                    perfil: perfil,
+                    soloPropios: true,
+                  ),
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 16),
@@ -1516,66 +1543,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
 
         const SizedBox(height: 16),
 
-        // ACTIVIDAD DEL USUARIO
-        TarjetaFormularioPatitas(
-          mostrarHojasDecorativas: false,
-          hijo: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Mi actividad',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: TemaPatitas.colorMarronOscuro,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PantallaMisAvistamientos(perfil: perfil),
-                  ),
-                ),
-                icon: const Icon(Icons.location_on_outlined),
-                label: const Text('Mis avistamientos'),
-              ),
-
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PantallaReportesAnimales(
-                      perfil: perfil,
-                      soloPropios: true,
-                    ),
-                  ),
-                ),
-                icon: const Icon(Icons.pets_rounded),
-                label: const Text('Mis animales registrados'),
-              ),
-
-              const SizedBox(height: 10),
-
-              OutlinedButton.icon(
-                key: const ValueKey('boton_perfil_incidencias'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PantallaGestionIncidencias(
-                      perfil: perfil,
-                      soloPropias: true,
-                    ),
-                  ),
-                ),
-                icon: const Icon(Icons.medical_services_outlined),
-                label: const Text('Mis incidencias'),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 20),
+        // Los accesos a los registros personales se encuentran en Mis contribuciones.
 
         // ACTUALIZACION DEL PERFIL Y ROL
         OutlinedButton.icon(

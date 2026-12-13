@@ -37,6 +37,69 @@ Future<void> montarVista(
 }
 
 void main() {
+  testWidgets('MAC: animales propios conservan estados y combinan filtros', (
+    tester,
+  ) async {
+    final animales = [
+      AnimalModelo.desdeSupabase({
+        'id_animal': 'mac-perro',
+        'nombre': 'Copito',
+        'especie': 'Perro',
+        'activo': true,
+      }),
+      AnimalModelo.desdeSupabase({
+        'id_animal': 'mac-gato',
+        'nombre': 'Michi',
+        'especie': 'Gato',
+        'activo': false,
+      }),
+    ];
+    await montarVista(
+      tester,
+      VistaCatalogoAnimales(animales: animales, soloPropios: true),
+      tamano: const Size(600, 1100),
+    );
+    expect(find.byType(FondoListadoPatitas), findsOneWidget);
+    expect(find.text('2 animales registrados'), findsOneWidget);
+    expect(find.text('2 animales encontrados'), findsOneWidget);
+    expect(find.text('Ficha inactiva'), findsOneWidget);
+    expect(find.text('Ver ficha del animal'), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('filtro_Gatos')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 animal encontrado'), findsOneWidget);
+    expect(find.text('Copito'), findsNothing);
+    await tester.enterText(
+      find.byKey(const ValueKey('busqueda_catalogo')),
+      'no existe',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No encontramos coincidencias'), findsOneWidget);
+    expect(find.text('Aún no has registrado animales.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MAC: animales propios vacíos con texto ampliado', (
+    tester,
+  ) async {
+    await montarVista(
+      tester,
+      const VistaCatalogoAnimales(animales: [], soloPropios: true),
+      tamano: const Size(320, 568),
+      escalaTexto: 2,
+    );
+    final vacio = find.text('Aún no has registrado animales.');
+    await tester.scrollUntilVisible(
+      vacio,
+      120,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(vacio, findsOneWidget);
+    expect(find.text('No encontramos coincidencias'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'SEG-03.2 pendientes: solo tres filtros, conserva especies antiguas en Todos',
     (tester) async {

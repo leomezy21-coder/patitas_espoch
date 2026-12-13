@@ -5,7 +5,7 @@ import '../tema/tema_patitas.dart';
 import 'vista_catalogo_animales.dart';
 
 /// Reutiliza el catalogo y su consulta remota; no duplica las fichas.
-/// - Cuando [soloPropios] es `true`, muestra "Mis reportes".
+/// - Cuando [soloPropios] es `true`, muestra "Mis animales registrados".
 /// - Cuando [soloFichasPendientesSalud] es `true`, filtra unicamente las fichas
 ///   activas con vacunacion o comportamiento pendiente para `personal_autorizado`.
 /// - Cuando [soloRegistrosPendientesRevision] es `true`, filtra unicamente los
@@ -37,24 +37,46 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
   @override
   Widget build(BuildContext context) {
     final titulo = widget.soloPropios
-        ? 'Mis reportes'
+        ? 'Mis animales registrados'
         : widget.soloFichasPendientesSalud
         ? 'Fichas pendientes'
         : widget.soloRegistrosPendientesRevision
         ? 'Registros pendientes'
         : 'Revisión de animales';
 
+    final personal = widget.soloPropios;
     return Scaffold(
       appBar: AppBar(
-        title: Text(titulo),
-        backgroundColor: widget.soloRegistrosPendientesRevision
+        toolbarHeight: personal
+            ? (MediaQuery.textScalerOf(context).scale(18) > 24 ? 112 : 64)
+            : null,
+        title: personal
+            ? Text(
+                titulo,
+                maxLines: 3,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            : Text(titulo),
+        backgroundColor: personal || widget.soloRegistrosPendientesRevision
             ? TemaPatitas.colorCremaFondo
             : null,
-        foregroundColor: widget.soloRegistrosPendientesRevision
+        foregroundColor: personal || widget.soloRegistrosPendientesRevision
             ? TemaPatitas.colorMarronOscuro
             : null,
         actions: [
-          if (widget.soloRegistrosPendientesRevision)
+          if (personal)
+            IconButton(
+              key: const ValueKey('mis_animales_recargar'),
+              tooltip: 'Actualizar mis animales',
+              onPressed: () async {
+                await _catalogo.currentState?.actualizarDesdeBarra();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+            )
+          else if (widget.soloRegistrosPendientesRevision)
             IconButton(
               key: const ValueKey('registros_pendientes_recargar'),
               tooltip: 'Actualizar catálogo',
@@ -67,13 +89,15 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
       ),
       body: SafeArea(
         child: VistaCatalogoAnimales(
-          key: widget.soloRegistrosPendientesRevision ? _catalogo : null,
+          key: personal || widget.soloRegistrosPendientesRevision
+              ? _catalogo
+              : null,
           perfil: widget.perfil,
           soloPropios: widget.soloPropios,
           soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
           soloRegistrosPendientesRevision:
               widget.soloRegistrosPendientesRevision,
-          actualizarEnBarra: widget.soloRegistrosPendientesRevision,
+          actualizarEnBarra: personal || widget.soloRegistrosPendientesRevision,
         ),
       ),
     );
