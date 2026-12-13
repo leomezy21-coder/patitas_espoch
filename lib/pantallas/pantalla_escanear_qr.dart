@@ -557,9 +557,11 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
 
   @override
   Widget build(BuildContext context) {
+    final textoAmpliado = MediaQuery.textScalerOf(context).scale(16) > 22;
     return Scaffold(
       backgroundColor: ColoresAnimalesPatitas.crema,
       appBar: AppBar(
+        toolbarHeight: textoAmpliado ? 176 : 64,
         backgroundColor: ColoresAnimalesPatitas.crema,
         foregroundColor: ColoresAnimalesPatitas.cafe,
         surfaceTintColor: Colors.transparent,
@@ -632,18 +634,28 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _construirRecuadroEscaner(),
+                      const SizedBox(height: 12),
+                      if (_consultandoAnimal)
+                        _construirEstadoConsultandoAnimal()
+                      else if (_mensajeErrorLectura != null)
+                        _construirTarjetaErrorLectura()
+                      else if (_mensajeErrorCamara != null)
+                        _construirTarjetaErrorCamara()
+                      else if (!_leyendoImagen && !_iniciandoCamara)
+                        const Text(
+                          'Coloca el código QR dentro del marco',
+                          key: ValueKey('instruccion_escaneo_qr'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: ColoresAnimalesPatitas.verde,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
                       const SizedBox(height: 16),
                       _construirControlesCirculares(),
                       const SizedBox(height: 16),
                       _construirBotonLeerImagen(),
-                      if (_consultandoAnimal) ...[
-                        const SizedBox(height: 16),
-                        _construirEstadoConsultandoAnimal(),
-                      ],
-                      if (_mensajeErrorLectura != null) ...[
-                        const SizedBox(height: 16),
-                        _construirTarjetaErrorLectura(),
-                      ],
                       if (_mostrarIngresoManual) ...[
                         const SizedBox(height: 16),
                         _construirPanelIngresoManualPrueba(),
@@ -662,141 +674,113 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
   }
 
   Widget _construirRecuadroEscaner() {
-    return Container(
-      key: const ValueKey('recuadro_camara_qr'),
-      height: 330,
-      decoration: BoxDecoration(
-        color: const Color(0xFF1F2A26),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: ColoresAnimalesPatitas.borde, width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 16,
-            offset: Offset(0, 6),
+    final error = _mensajeErrorLectura != null || _mensajeErrorCamara != null;
+    final mostrarAviso =
+        !_consultandoAnimal &&
+        !_leyendoImagen &&
+        error &&
+        (_bloqueoLectura || _mensajeErrorCamara != null);
+    final colorMarco = _consultandoAnimal
+        ? const Color(0xFF57E59A)
+        : mostrarAviso
+        ? const Color(0xFFFFB4A5)
+        : const Color(0xFFB6F3D0);
+    return LayoutBuilder(
+      builder: (context, restricciones) {
+        final alto = (restricciones.maxWidth * 0.94)
+            .clamp(240.0, 330.0)
+            .toDouble();
+        return Container(
+          key: const ValueKey('recuadro_camara_qr'),
+          height: alto,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1F2A26),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: ColoresAnimalesPatitas.borde, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: TemaPatitas.colorSombraCalida,
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_mensajeErrorCamara == null)
-              _controladorCamara.construirVista(
-                alDetectarCodigo: _procesarLecturaCamara,
-                alErrorCamara: _registrarErrorCamaraDesdeVista,
-              ),
-            // Guia de esquinas estilo boceto Figma
-            const IgnorePointer(
-              child: Padding(
-                padding: EdgeInsets.all(28),
-                child: CustomPaint(painter: _PintorMarcoQrFigma()),
-              ),
-            ),
-            // Etiqueta superior dentro del recuadro
-            Positioned(
-              top: 16,
-              left: 20,
-              right: 20,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 7,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_mensajeErrorCamara == null)
+                  _controladorCamara.construirVista(
+                    alDetectarCodigo: _procesarLecturaCamara,
+                    alErrorCamara: _registrarErrorCamaraDesdeVista,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.62),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Coloca el código QR dentro del recuadro',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+                if (_consultandoAnimal || _leyendoImagen || mostrarAviso)
+                  const ColoredBox(color: Color(0xFF1F2A26)),
+                IgnorePointer(
+                  child: CustomPaint(painter: _PintorMarcoQrFigma(colorMarco)),
+                ),
+                if (_consultandoAnimal)
+                  const Center(
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF57E59A),
+                      size: 64,
+                    ),
+                  )
+                else if (_leyendoImagen || _iniciandoCamara)
+                  Container(
+                    color: Colors.black54,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(color: Colors.white),
+                        const SizedBox(height: 12),
+                        Text(
+                          _leyendoImagen
+                              ? 'Analizando código de la imagen'
+                              : 'Iniciando cámara...',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (mostrarAviso)
+                  Center(
+                    child: Icon(
+                      _mensajeErrorLectura != null
+                          ? Icons.error_outline_rounded
+                          : _permisoCamaraDenegado
+                          ? Icons.no_photography_outlined
+                          : Icons.videocam_off_outlined,
+                      color: const Color(0xFFFFB4A5),
+                      size: 64,
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
-            if (_iniciandoCamara)
-              Container(
-                color: Colors.black.withValues(alpha: 0.55),
-                alignment: Alignment.center,
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(color: Colors.white),
-                    SizedBox(height: 12),
-                    Text(
-                      'Iniciando cámara...',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (_mensajeErrorCamara != null)
-              Container(
-                key: const ValueKey('estado_error_camara_qr'),
-                color: const Color(0xFF1F2A26),
-                padding: const EdgeInsets.all(22),
-                alignment: Alignment.center,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _permisoCamaraDenegado
-                            ? Icons.no_photography_outlined
-                            : Icons.videocam_off_outlined,
-                        color: const Color(0xFFFFB74D),
-                        size: 42,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        _permisoCamaraDenegado
-                            ? 'Permiso de cámara requerido'
-                            : 'Cámara no disponible',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _mensajeErrorCamara!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12.5,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        key: const ValueKey('reintentar_camara_qr'),
-                        onPressed: _iniciarCamaraSegura,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ColoresAnimalesPatitas.naranja,
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('Reintentar cámara'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _construirTarjetaErrorCamara() {
+    return _tarjetaAvisoQr(
+      llave: const ValueKey('estado_error_camara_qr'),
+      titulo: _permisoCamaraDenegado
+          ? 'Permiso de cámara requerido'
+          : 'Cámara no disponible',
+      mensaje: _mensajeErrorCamara!,
+      llaveAccion: const ValueKey('reintentar_camara_qr'),
+      accion: _iniciarCamaraSegura,
+      etiqueta: 'Reintentar cámara',
     );
   }
 
@@ -848,9 +832,13 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
         _iniciandoCamara ||
         _consultandoAnimal ||
         _enRutaHaciaFicha;
+    final camaraDisponible =
+        _controladorCamara.camaraActiva &&
+        _mensajeErrorCamara == null &&
+        !_bloqueoLectura;
     return Wrap(
       alignment: WrapAlignment.center,
-      spacing: 22,
+      spacing: 16,
       runSpacing: 12,
       children: [
         _BotonControlEscaner(
@@ -860,19 +848,19 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
               : Icons.flashlight_off_rounded,
           etiqueta: 'Linterna',
           activo: _controladorCamara.linternaActiva,
-          alPresionar: ocupado ? null : _alternarLinterna,
+          alPresionar: ocupado || !camaraDisponible ? null : _alternarLinterna,
         ),
         _BotonControlEscaner(
           llave: const ValueKey('boton_cambiar_camara_qr'),
           icono: Icons.cameraswitch_rounded,
-          etiqueta: 'Cámara',
+          etiqueta: 'Cambiar cámara',
           activo: false,
-          alPresionar: ocupado ? null : _cambiarCamara,
+          alPresionar: ocupado || !camaraDisponible ? null : _cambiarCamara,
         ),
         _BotonControlEscaner(
           llave: const ValueKey('boton_alternar_ingreso_manual_qr'),
           icono: Icons.keyboard_alt_outlined,
-          etiqueta: 'Modo prueba',
+          etiqueta: 'Ingresar código',
           activo: _mostrarIngresoManual,
           alPresionar: ocupado
               ? null
@@ -887,78 +875,147 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
   }
 
   Widget _construirEstadoConsultandoAnimal() {
-    return Container(
-      key: const ValueKey('estado_consultando_animal_qr'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: ColoresAnimalesPatitas.borde),
-      ),
-      child: const Row(
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2.6),
-          ),
-          SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              'Consultando ficha del animal en Patitas ESPOCH...',
-              style: TextStyle(
-                color: ColoresAnimalesPatitas.cafe,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('estado_consultando_animal_qr'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: ColoresAnimalesPatitas.menta,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFBFE8D0)),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: ColoresAnimalesPatitas.verde,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Código válido',
+                    style: TextStyle(
+                      color: ColoresAnimalesPatitas.verde,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            SizedBox(height: 12),
+            Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.6,
+                    color: ColoresAnimalesPatitas.verde,
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Consultando ficha del animal en Patitas ESPOCH...',
+                    style: TextStyle(
+                      color: ColoresAnimalesPatitas.cafe,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _construirTarjetaErrorLectura() {
-    return Container(
-      key: const ValueKey('estado_error_escaneo_qr'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: ColoresAnimalesPatitas.durazno,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFF3C38B)),
-      ),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            color: ColoresAnimalesPatitas.naranja,
-            size: 30,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _mensajeErrorLectura!,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: ColoresAnimalesPatitas.cafe,
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              height: 1.4,
+    return _tarjetaAvisoQr(
+      llave: const ValueKey('estado_error_escaneo_qr'),
+      titulo: 'No se pudo completar la identificación',
+      mensaje: _mensajeErrorLectura!,
+      llaveAccion: const ValueKey('boton_volver_a_escanear_qr'),
+      accion: (_leyendoImagen || _consultandoAnimal) ? null : _reactivarEscaneo,
+      etiqueta: 'Volver a escanear',
+    );
+  }
+
+  Widget _tarjetaAvisoQr({
+    required Key llave,
+    required String titulo,
+    required String mensaje,
+    required Key llaveAccion,
+    required VoidCallback? accion,
+    required String etiqueta,
+  }) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: llave,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFF3C38B)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: Color(0xFFB43D00),
+                  size: 28,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    titulo,
+                    style: const TextStyle(
+                      color: ColoresAnimalesPatitas.cafe,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            key: const ValueKey('boton_volver_a_escanear_qr'),
-            onPressed: (_leyendoImagen || _consultandoAnimal)
-                ? null
-                : _reactivarEscaneo,
-            style: FilledButton.styleFrom(
-              backgroundColor: ColoresAnimalesPatitas.verde,
-              foregroundColor: Colors.white,
+            const SizedBox(height: 10),
+            Text(
+              mensaje,
+              style: const TextStyle(
+                color: ColoresAnimalesPatitas.texto,
+                fontSize: 14,
+                height: 1.4,
+              ),
             ),
-            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-            label: const Text('Volver a escanear'),
-          ),
-        ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: llaveAccion,
+              onPressed: accion,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB43D00),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+              ),
+              icon: const Icon(Icons.refresh_rounded, size: 20),
+              label: Text(etiqueta, textAlign: TextAlign.center),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -976,7 +1033,7 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Ingreso manual para pruebas (no sustituye la lectura por cámara)',
+            'Ingresar código del animal',
             style: TextStyle(
               color: ColoresAnimalesPatitas.cafe,
               fontWeight: FontWeight.w800,
@@ -985,9 +1042,9 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
           ),
           const SizedBox(height: 6),
           const Text(
-            'Permite verificar la resolución de la ficha mediante un contenido '
-            'patitas-espoch://animal/<UUID>, un código PAT-<UUID> o un UUID cuando '
-            'el emulador no dispone de cámara física.',
+            'Ingresa el identificador PAT-<UUID>, el UUID o el contenido '
+            'QR oficial patitas-espoch://animal/<UUID>. Esta alternativa '
+            'de prueba no sustituye el escaneo por cámara.',
             style: TextStyle(
               color: ColoresAnimalesPatitas.texto,
               fontSize: 12,
@@ -1064,7 +1121,7 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Escanea el QR para ver la información del animal, su ubicación registrada y más detalles.',
+                  'Identifica a nuestros amigos del campus',
                   style: TextStyle(
                     color: ColoresAnimalesPatitas.cafe,
                     fontWeight: FontWeight.w800,
@@ -1074,7 +1131,7 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
                 ),
                 SizedBox(height: 5),
                 Text(
-                  'El código QR solo identifica al animal y abre su ficha digital. Los animales no llevan collares GPS.',
+                  'El QR abre la ficha digital del animal. No permite rastrear su ubicación en tiempo real; los animales no llevan GPS.',
                   style: TextStyle(
                     color: ColoresAnimalesPatitas.texto,
                     fontSize: 11.5,
@@ -1107,52 +1164,110 @@ class _BotonControlEscaner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: activo ? ColoresAnimalesPatitas.verde : Colors.white,
-          shape: const CircleBorder(
-            side: BorderSide(color: ColoresAnimalesPatitas.borde),
-          ),
-          elevation: 2,
+    final habilitado = alPresionar != null;
+    return Semantics(
+      button: true,
+      enabled: habilitado,
+      selected: activo,
+      label: etiqueta,
+      onTap: alPresionar,
+      child: ExcludeSemantics(
+        child: Material(
+          color: Colors.transparent,
           child: InkWell(
             key: llave,
-            customBorder: const CircleBorder(),
             onTap: alPresionar,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Icon(
-                icono,
-                color: activo ? Colors.white : ColoresAnimalesPatitas.cafe,
-                size: 24,
+            borderRadius: BorderRadius.circular(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: 72,
+                maxWidth: 126,
+                minHeight: 48,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: !habilitado
+                            ? const Color(0xFFECEEEA)
+                            : activo
+                            ? ColoresAnimalesPatitas.durazno
+                            : Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: activo
+                              ? const Color(0xFFB43D00)
+                              : ColoresAnimalesPatitas.borde,
+                        ),
+                      ),
+                      child: Icon(
+                        icono,
+                        size: 25,
+                        color: !habilitado
+                            ? const Color(0xFF747B76)
+                            : activo
+                            ? const Color(0xFFB43D00)
+                            : ColoresAnimalesPatitas.verde,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      etiqueta,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: habilitado
+                            ? ColoresAnimalesPatitas.cafe
+                            : ColoresAnimalesPatitas.texto,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          etiqueta,
-          style: const TextStyle(
-            color: ColoresAnimalesPatitas.cafe,
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
 class _PintorMarcoQrFigma extends CustomPainter {
-  const _PintorMarcoQrFigma();
+  final Color color;
+  const _PintorMarcoQrFigma(this.color);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final lado = (size.shortestSide - 56).clamp(0.0, 270.0).toDouble();
+    if (lado < 64) return;
+    final marco = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: lado,
+      height: lado,
+    );
+    final exterior = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      Path()
+        ..addRRect(RRect.fromRectAndRadius(marco, const Radius.circular(16))),
+    );
+    canvas.drawPath(
+      exterior,
+      Paint()..color = Colors.black.withValues(alpha: 0.36),
+    );
+    canvas.save();
+    canvas.translate(marco.left, marco.top);
+    size = Size.square(lado);
     final pincel = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
+      ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
+      ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
 
     const largo = 32.0;
@@ -1202,8 +1317,10 @@ class _PintorMarcoQrFigma extends CustomPainter {
         ..lineTo(size.width, size.height - largo),
       pincel,
     );
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _PintorMarcoQrFigma oldDelegate) =>
+      oldDelegate.color != color;
 }

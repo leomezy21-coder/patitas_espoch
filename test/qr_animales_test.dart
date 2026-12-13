@@ -159,10 +159,13 @@ class _ControladorCamaraQrFalso implements ControladorCamaraQr {
 
 class _ProveedorAnimalesContador extends ProveedorAnimalesMemoria {
   int consultasObtener = 0;
+  Completer<void>? esperaConsulta;
 
   @override
   Future<AnimalModelo> obtener(String idAnimal) async {
     consultasObtener++;
+    final espera = esperaConsulta;
+    if (espera != null) await espera.future;
     return super.obtener(idAnimal);
   }
 }
@@ -648,6 +651,114 @@ void main() {
   });
 
   group('Escaneo de QR, bloqueo de duplicados y resolución de ficha', () {
+    testWidgets(
+      'QR: confirma formato válido durante la consulta y conserva navegación automática',
+      (tester) async {
+        final animal = _crearAnimalConUuid(nombre: 'Max');
+        proveedorAnimales.animales = [animal];
+        final espera = Completer<void>();
+        proveedorAnimales.esperaConsulta = espera;
+        final camara = _ControladorCamaraQrFalso();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PantallaEscanearQr(
+              perfil: _crearPerfil(RolUsuario.usuarioGeneral),
+              creadorControladorCamara: () => camara,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('instruccion_escaneo_qr')),
+          findsOneWidget,
+        );
+        final linterna = find.byKey(const ValueKey('boton_linterna_qr'));
+        await tester.ensureVisible(linterna);
+        await tester.tap(linterna);
+        await tester.pumpAndSettle();
+        expect(camara.linternaActiva, isTrue);
+        final codigo = ServicioQrAnimales.construirContenidoQrAnimal(animal.id);
+        camara.emitirDeteccion(codigo);
+        camara.emitirDeteccion(codigo);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Código válido'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('estado_consultando_animal_qr')),
+          findsOneWidget,
+        );
+        expect(proveedorAnimales.consultasObtener, 1);
+        expect(camara.camaraActiva, isFalse);
+        expect(tester.widget<InkWell>(linterna).onTap, isNull);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey('boton_leer_qr_desde_imagen')),
+              )
+              .onPressed,
+          isNull,
+        );
+        espera.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(PantallaFichaAnimal), findsOneWidget);
+        expect(find.text('Max'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'QR: error de imagen permite reintentar a 320x568 con texto ampliado',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 568);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final camara = _ControladorCamaraQrFalso();
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: PantallaEscanearQr(
+              perfil: _crearPerfil(RolUsuario.usuarioGeneral),
+              creadorControladorCamara: () => camara,
+              seleccionarCodigosDesdeImagen: () async => <String>[],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final imagen = find.byKey(const ValueKey('boton_leer_qr_desde_imagen'));
+        await tester.ensureVisible(imagen);
+        await tester.pumpAndSettle();
+        expect(imagen.hitTestable(), findsOneWidget);
+        await tester.tap(imagen);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('estado_error_escaneo_qr')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No se encontró un código QR legible'),
+          findsOneWidget,
+        );
+        expect(proveedorAnimales.consultasObtener, 0);
+        final reintentar = find.byKey(
+          const ValueKey('boton_volver_a_escanear_qr'),
+        );
+        await tester.ensureVisible(reintentar);
+        await tester.pumpAndSettle();
+        expect(reintentar.hitTestable(), findsOneWidget);
+        await tester.tap(reintentar);
+        await tester.pumpAndSettle();
+        expect(camara.camaraActiva, isTrue);
+        expect(
+          find.byKey(const ValueKey('estado_error_escaneo_qr')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
     testWidgets(
       'Bloquea detecciones repetidas, detiene la cámara y abre la ficha real mediante ServicioAnimales',
       (WidgetTester tester) async {
