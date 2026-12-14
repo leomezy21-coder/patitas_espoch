@@ -68,9 +68,8 @@ class ResultadoUbicacionUsuario {
   final TipoErrorUbicacion? tipoError;
   final String? mensajeError;
 
-  const ResultadoUbicacionUsuario.exitoso(
-    UbicacionUsuarioCampus this.ubicacion,
-  ) : exito = true,
+  const ResultadoUbicacionUsuario.exitoso(UbicacionUsuarioCampus this.ubicacion)
+    : exito = true,
       tipoError = null,
       mensajeError = null;
 
@@ -188,8 +187,7 @@ class ServicioUbicacionCampus {
   /// - Sin precarga masiva ni descarga para uso sin conexion.
   static const String urlPlantillaTeselasOsm =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  static const String identificadorAplicacionOsm =
-      'ec.edu.espoch.patitas_espoch';
+  static const String identificadorAplicacionOsm = 'ec.edu.espoch.patitas';
   static const String textoAtribucionOsm =
       '© OpenStreetMap contributors (ODbL)';
 
@@ -300,8 +298,7 @@ class ServicioUbicacionCampus {
     } on PermissionDefinitionsNotFoundException {
       return const ResultadoUbicacionUsuario.fallido(
         tipoError: TipoErrorUbicacion.falloObtencion,
-        mensajeError:
-            'La configuración de permisos de ubicación no está disponible en este entorno.',
+        mensajeError: 'La configuración de permisos de ubicación no está disponible en este entorno.',
       );
     } catch (_) {
       return const ResultadoUbicacionUsuario.fallido(
@@ -313,4 +310,3 @@ class ServicioUbicacionCampus {
     }
   }
 }
-

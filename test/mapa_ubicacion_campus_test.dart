@@ -159,7 +159,7 @@ void main() {
         );
         expect(
           ServicioUbicacionCampus.identificadorAplicacionOsm,
-          equals('ec.edu.espoch.patitas_espoch'),
+          equals('ec.edu.espoch.patitas'),
         );
         expect(
           ServicioUbicacionCampus.identificadorAplicacionOsm,

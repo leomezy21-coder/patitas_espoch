@@ -1868,9 +1868,9 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'patitas_espoch',
+                    urlTemplate: ServicioUbicacionCampus.urlPlantillaTeselasOsm,
+                    userAgentPackageName:
+                        ServicioUbicacionCampus.identificadorAplicacionOsm,
                     tileProvider: widget.proveedorTeselasMapa,
                   ),
                   MarkerLayer(
