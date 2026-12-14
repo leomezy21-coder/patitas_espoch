@@ -49,8 +49,7 @@ class _PantallaGestionIncidenciasEstado
   bool _exportandoSheets = false;
   final _busquedaListado = TextEditingController();
   String _especieListado = 'Todos';
-  bool get _estiloSeguimiento =>
-      widget.soloActivasInicial && _puedeGestionarEstados;
+  bool get _estiloSeguimiento => _puedeGestionarEstados;
   bool get _estiloPersonal => !_puedeGestionarEstados;
 
   Future<void> _exportarGoogleSheets() async {
@@ -172,7 +171,9 @@ class _PantallaGestionIncidenciasEstado
           _especieListado == 'Todos' ||
           (_especieListado == 'Perro' && especie == 'perro') ||
           (_especieListado == 'Gato' && especie == 'gato');
-      return coincideEspecie && i.nombreAnimal.toLowerCase().contains(termino);
+      return coincideEspecie &&
+          (i.nombreAnimal.toLowerCase().contains(termino) ||
+              i.tipo.etiquetaVisible.toLowerCase().contains(termino));
     }).toList();
   }
 
@@ -328,8 +329,6 @@ class _PantallaGestionIncidenciasEstado
       ),
       builder: (contextoHoja) => _HojaDetalleIncidencia(
         incidenciaInicial: base,
-        estiloSeguimiento: _estiloSeguimiento,
-        estiloPersonal: _estiloPersonal,
         perfil: widget.perfil,
         puedeGestionarEstados: _puedeGestionarEstados,
         alCambiarEstado: (incidenciaActual) async {
@@ -375,6 +374,10 @@ class _PantallaGestionIncidenciasEstado
     }
 
     final filtradas = _incidenciasFiltradas;
+    final tituloCompacto =
+        _estiloSeguimiento &&
+        (MediaQuery.sizeOf(context).width < 420 ||
+            MediaQuery.textScalerOf(context).scale(16) > 21);
 
     return Scaffold(
       backgroundColor: TemaPatitas.colorCremaFondo,
@@ -382,8 +385,14 @@ class _PantallaGestionIncidenciasEstado
         backgroundColor: TemaPatitas.colorCremaFondo,
         foregroundColor: TemaPatitas.colorMarronOscuro,
         title: Text(
-          tituloAppBar,
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          tituloCompacto ? 'Incidencias' : tituloAppBar,
+          semanticsLabel: tituloAppBar,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: _estiloSeguimiento ? 16 : null,
+          ),
         ),
         actions: [
           IconButton(
@@ -410,6 +419,10 @@ class _PantallaGestionIncidenciasEstado
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
                   children: [
+                    if (_estiloSeguimiento && !widget.soloActivasInicial) ...[
+                      _construirEncabezadoInformativo(),
+                      const SizedBox(height: 12),
+                    ],
                     if (!_estiloSeguimiento) ...[
                       _construirEncabezadoInformativo(),
                       if (_puedeGestionarEstados &&
@@ -435,10 +448,7 @@ class _PantallaGestionIncidenciasEstado
                       if (_puedeGestionarEstados &&
                           widget.perfil.rol.esAdministrador) ...[
                         const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: _botonExportarGoogleSheets(compacto: true),
-                        ),
+                        _botonExportarGoogleSheets(compacto: true),
                       ],
                     ] else
                       _construirBarraFiltros(),
@@ -466,7 +476,7 @@ class _PantallaGestionIncidenciasEstado
                           ],
                         ),
                       )
-                    else if (filtradas.isEmpty)
+                    else if (filtradas.isEmpty && _error == null)
                       _construirEstadoVacio()
                     else
                       for (var i = 0; i < filtradas.length; i++) ...[
@@ -747,7 +757,7 @@ class _PantallaGestionIncidenciasEstado
               icon: const Icon(Icons.close_rounded),
               onPressed: () => setState(() => _busquedaListado.clear()),
             ),
-    ),
+    ).copyWith(hintText: 'Buscar animal o incidencia'),
   );
 
   Widget _filtrosSeguimiento() => Wrap(
@@ -765,35 +775,50 @@ class _PantallaGestionIncidenciasEstado
     ],
   );
 
-  Widget _contadorSeguimiento(int cantidad) => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 8,
+  Widget _contadorSeguimiento(int cantidad) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Semantics(
-        liveRegion: true,
-        child: Text(
-          '${_soloActivas ? 'Activas' : _filtroEstado?.etiquetaVisible ?? 'Todas'} · '
-          '$cantidad ${cantidad == 1 ? 'incidencia' : 'incidencias'}',
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            color: TemaPatitas.colorMarronOscuro,
+      if (_incidencias.isNotEmpty || (!_cargando && _error == null))
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            '${_soloActivas ? 'Activas' : _filtroEstado?.etiquetaVisible ?? 'Todas'} · '
+            '$cantidad ${cantidad == 1 ? 'incidencia' : 'incidencias'}',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: TemaPatitas.colorMarronOscuro,
+            ),
           ),
         ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          FilterChip(
+            key: const ValueKey('rad_incidencias_activas'),
+            label: const Text('Activas'),
+            selected: _soloActivas,
+            onSelected: (seleccionada) => setState(() {
+              _soloActivas = seleccionada;
+              _filtroEstado = null;
+            }),
+          ),
+          if (_soloActivas || _filtroEstado != null)
+            TextButton.icon(
+              key: const ValueKey('incidencias_ver_todas_seguimiento'),
+              onPressed: () => setState(() {
+                _soloActivas = false;
+                _filtroEstado = null;
+              }),
+              icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+              label: const Text('Ver todas'),
+              style: TextButton.styleFrom(
+                foregroundColor: TemaPatitas.colorMarronOscuro,
+              ),
+            ),
+        ],
       ),
-      if (_soloActivas || _filtroEstado != null)
-        TextButton.icon(
-          key: const ValueKey('incidencias_ver_todas_seguimiento'),
-          onPressed: () => setState(() {
-            _soloActivas = false;
-            _filtroEstado = null;
-          }),
-          icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
-          label: const Text('Ver todas'),
-          style: TextButton.styleFrom(
-            foregroundColor: TemaPatitas.colorMarronOscuro,
-          ),
-        ),
     ],
   );
 
@@ -803,7 +828,7 @@ class _PantallaGestionIncidenciasEstado
         : 'Seguimiento de tus reportes';
     final descripcion = _puedeGestionarEstados
         ? (_estiloSeguimiento
-              ? 'Reportada → En atención → Resuelta.'
+              ? 'Consulta y gestiona los reportes del campus. Reportada → En atención → Resuelta.'
               : 'Consulta las incidencias reportadas y actualiza su estado siguiendo el flujo oficial: Reportada → En atención → Resuelta.')
         : 'Consulta el estado actual y el historial de atención de las incidencias que has reportado para los animales comunitarios.';
 
@@ -1439,9 +1464,7 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
               DatoListadoPatitas(
                 icono: Icons.schedule_rounded,
                 colorIcono: paleta.texto,
-                texto: estiloPersonal
-                    ? _fechaPersonalIncidencia(incidencia.fechaRegistro)
-                    : incidencia.fechaRegistroVisible,
+                texto: _fechaPersonalIncidencia(incidencia.fechaRegistro),
               ),
               if (incidencia.zona != null &&
                   incidencia.zona!.trim().isNotEmpty) ...[
@@ -1478,10 +1501,8 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
                   ),
                 )
               else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     OutlinedButton.icon(
                       key: Key('incidencia_ver_detalle_${incidencia.id}'),
@@ -1494,7 +1515,7 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
                           color: EstiloListadoPatitas.borde,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(22),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -1502,14 +1523,26 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
                         ),
                       ),
                       icon: const Icon(Icons.history_rounded, size: 17),
-                      label: const Text('Ver detalle e historial'),
+                      label: const Text(
+                        'Ver detalle e historial',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                    if (puedeGestionarEstados && accionSiguiente != null)
+                    if (puedeGestionarEstados && accionSiguiente != null) ...[
+                      const SizedBox(height: 8),
                       FilledButton.icon(
                         key: Key('incidencia_cambiar_estado_${incidencia.id}'),
                         style: _estiloBotonAccionIncidencia().copyWith(
                           minimumSize: const WidgetStatePropertyAll<Size>(
                             Size(0, 48),
+                          ),
+                          backgroundColor: WidgetStateProperty.resolveWith(
+                            (estados) => estados.contains(WidgetState.disabled)
+                                ? null
+                                : incidencia.estado ==
+                                      EstadoIncidencia.enAtencion
+                                ? TemaPatitas.colorVerdeEsmeralda
+                                : TemaPatitas.colorNaranjaPrimario,
                           ),
                         ),
                         onPressed: procesandoCambio ? null : alCambiarEstado,
@@ -1518,8 +1551,10 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
                           procesandoCambio
                               ? 'Actualizando...'
                               : accionSiguiente,
+                          textAlign: TextAlign.center,
                         ),
                       ),
+                    ],
                   ],
                 ),
             ],
@@ -1533,8 +1568,6 @@ class _TarjetaIncidenciaListado extends StatelessWidget {
 class _HojaDetalleIncidencia extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final IncidenciaModelo incidenciaInicial;
-  final bool estiloSeguimiento;
-  final bool estiloPersonal;
   final bool puedeGestionarEstados;
   final Future<IncidenciaModelo?> Function(IncidenciaModelo) alCambiarEstado;
   final ValueChanged<IncidenciaModelo> alActualizarDetalle;
@@ -1542,8 +1575,6 @@ class _HojaDetalleIncidencia extends StatefulWidget {
   const _HojaDetalleIncidencia({
     required this.perfil,
     required this.incidenciaInicial,
-    required this.estiloSeguimiento,
-    required this.estiloPersonal,
     required this.puedeGestionarEstados,
     required this.alCambiarEstado,
     required this.alActualizarDetalle,
@@ -1607,228 +1638,6 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.estiloPersonal) return _detallePersonal();
-    final accionSiguiente = _incidencia.estado.etiquetaAccionSiguiente;
-
-    final historial = _incidencia.historial;
-    final paleta = _paletaIncidencia(_incidencia.estado);
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        key: const ValueKey('detalle_incidencia_desplazamiento'),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text(
-                    'Detalle de la incidencia',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: TemaPatitas.colorMarronOscuro,
-                    ),
-                  ),
-                  if (widget.estiloSeguimiento)
-                    InsigniaListadoPatitas(
-                      etiqueta: _incidencia.estado.etiquetaVisible,
-                      icono: paleta.icono,
-                      fondo: paleta.fondo,
-                      borde: paleta.borde,
-                      texto: paleta.texto,
-                    )
-                  else
-                    _InsigniaEstadoIncidencia(estado: _incidencia.estado),
-                ],
-              ),
-            ),
-            const Divider(height: 22),
-
-            _InsigniaOrigenIncidencia(incidencia: _incidencia),
-
-            const SizedBox(height: 12),
-
-            _filaDetalle('Animal:', _incidencia.nombreAnimal),
-            if (_incidencia.identificadorAnimal != null &&
-                _incidencia.identificadorAnimal!.trim().isNotEmpty)
-              _filaDetalle('Identificador:', _incidencia.identificadorAnimal!),
-            _filaDetalle(
-              'Tipo de incidencia:',
-              _incidencia.tipo.etiquetaVisible,
-            ),
-            _filaDetalle('Descripción:', _incidencia.descripcion),
-            _filaDetalle('Fecha de reporte:', _incidencia.fechaRegistroVisible),
-            if (_incidencia.fechaActualizacionVisible != null)
-              _filaDetalle(
-                'Última actualización:',
-                _incidencia.fechaActualizacionVisible!,
-              ),
-            if (_incidencia.fechaResolucionVisible != null)
-              _filaDetalle(
-                'Fecha de resolución:',
-                _incidencia.fechaResolucionVisible!,
-              ),
-            if (_incidencia.responsableVisible != null)
-              _filaDetalle(
-                'Responsable de atención:',
-                _incidencia.responsableVisible!,
-              ),
-            if (_incidencia.zona != null && _incidencia.zona!.trim().isNotEmpty)
-              _filaDetalle('Zona:', _incidencia.zona!),
-            if (_incidencia.coordenadasVisibles != null)
-              _filaDetalle(
-                'Coordenadas GPS:',
-                _incidencia.coordenadasVisibles!,
-              ),
-            if (!_cargandoDetalle && _errorDetalle == null) ...[
-              const SizedBox(height: 14),
-
-              TarjetaAvistamientoIncidencia(
-                key: ValueKey('avistamiento_incidencia_${_incidencia.id}'),
-                incidencia: _incidencia,
-                perfil: widget.perfil,
-              ),
-
-              const SizedBox(height: 14),
-            ],
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                const Icon(
-                  Icons.history_rounded,
-                  size: 20,
-                  color: TemaPatitas.colorVerdeEsmeralda,
-                ),
-                const SizedBox(width: 6),
-                const Expanded(
-                  child: Text(
-                    'Historial de estados',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: TemaPatitas.colorMarronOscuro,
-                    ),
-                  ),
-                ),
-                if (_cargandoDetalle)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (_errorDetalle != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _errorDetalle!,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Colors.redAccent,
-                  ),
-                ),
-              ),
-            if (historial.isEmpty)
-              const Text(
-                'Estado inicial: Reportada.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: TemaPatitas.colorTextoSecundario,
-                ),
-              )
-            else
-              for (final cambio in historial)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBF5),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFEBD9C3)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          cambio.resumenTransicion,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: TemaPatitas.colorMarronOscuro,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${cambio.autorVisible} · ${cambio.fechaCambioVisible}',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: TemaPatitas.colorTextoSecundario,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  TextButton(
-                    key: const ValueKey('detalle_incidencia_cerrar'),
-                    style: widget.estiloSeguimiento
-                        ? TextButton.styleFrom(
-                            minimumSize: const Size(0, 48),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            foregroundColor: TemaPatitas.colorMarronOscuro,
-                          )
-                        : null,
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cerrar'),
-                  ),
-                  if (widget.puedeGestionarEstados &&
-                      accionSiguiente != null) ...[
-                    FilledButton.icon(
-                      key: Key('detalle_cambiar_estado_${_incidencia.id}'),
-                      style: widget.estiloSeguimiento
-                          ? _estiloBotonAccionIncidencia().copyWith(
-                              minimumSize: const WidgetStatePropertyAll<Size>(
-                                Size(0, 48),
-                              ),
-                              tapTargetSize: MaterialTapTargetSize.padded,
-                            )
-                          : _estiloBotonAccionIncidencia(),
-                      onPressed: _cambiandoEstado
-                          ? null
-                          : _avanzarEstadoDesdeDetalle,
-                      icon: const Icon(Icons.sync_alt_rounded, size: 18),
-                      label: Text(accionSiguiente),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _detallePersonal() {
     final i = _incidencia;
     final paleta = _paletaIncidencia(i.estado);
     final historial = [...i.historial]
@@ -1998,6 +1807,39 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
                     'Los datos del listado pueden no estar actualizados.',
                   ),
                 ),
+              if (widget.puedeGestionarEstados &&
+                  i.estado.etiquetaAccionSiguiente != null) ...[
+                FilledButton.icon(
+                  key: Key('detalle_cambiar_estado_${i.id}'),
+                  onPressed:
+                      _cambiandoEstado ||
+                          _cargandoDetalle ||
+                          _errorDetalle != null
+                      ? null
+                      : _avanzarEstadoDesdeDetalle,
+                  style: _estiloBotonAccionIncidencia().copyWith(
+                    minimumSize: const WidgetStatePropertyAll<Size>(
+                      Size(0, 48),
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (estados) => estados.contains(WidgetState.disabled)
+                          ? null
+                          : i.estado == EstadoIncidencia.enAtencion
+                          ? TemaPatitas.colorVerdeEsmeralda
+                          : TemaPatitas.colorNaranjaPrimario,
+                    ),
+                  ),
+                  icon: const Icon(Icons.sync_alt_rounded, size: 18),
+                  label: Text(
+                    _cambiandoEstado
+                        ? 'Actualizando...'
+                        : i.estado.etiquetaAccionSiguiente!,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
                 key: const ValueKey('detalle_incidencia_cerrar'),
                 onPressed: () => Navigator.of(context).pop(),
@@ -2138,34 +1980,6 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _filaDetalle(String etiqueta, String valor) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: RichText(
-        textScaler: widget.estiloSeguimiento
-            ? MediaQuery.textScalerOf(context)
-            : TextScaler.noScaling,
-        text: TextSpan(
-          style: const TextStyle(
-            fontSize: 13,
-            color: TemaPatitas.colorTextoPrincipal,
-            height: 1.35,
-          ),
-          children: [
-            TextSpan(
-              text: '$etiqueta ',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                color: TemaPatitas.colorMarronOscuro,
-              ),
-            ),
-            TextSpan(text: valor),
-          ],
-        ),
       ),
     );
   }

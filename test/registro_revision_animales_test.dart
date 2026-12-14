@@ -786,7 +786,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Revisión de animales'), findsOneWidget);
-      expect(find.text('Luna'), findsOneWidget);
+      final luna = find.text('Luna');
+      await tester.scrollUntilVisible(
+        luna,
+        100,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(luna, findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

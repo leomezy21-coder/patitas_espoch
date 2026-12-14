@@ -37,6 +37,148 @@ Future<void> montarVista(
 }
 
 void main() {
+  const perfilRevision = PerfilUsuarioModelo(
+    idUsuario: '33333333-3333-4333-8333-333333333333',
+    idRol: 3,
+    rol: RolUsuario.administrador,
+    nombreCompleto: 'Admin',
+    correo: 'admin@espoch.edu.ec',
+    activo: true,
+  );
+  testWidgets('RAD: revisión completa usa estados reales y combina filtros', (
+    tester,
+  ) async {
+    AnimalModelo ficha(
+      String id,
+      String nombre,
+      String especie,
+      String estado,
+    ) => AnimalModelo.desdeSupabase({
+      'id_animal': id,
+      'identificador': 'PAT-$id',
+      'nombre': nombre,
+      'especie': especie,
+      'activo': true,
+      'revision_administrativa': estado,
+      'estado_vacunacion': 'pendiente',
+      'estado_comportamiento': 'pendiente',
+    });
+    final animales = [
+      ficha('a', 'Copito', 'Perro', 'pendiente'),
+      ficha('b', 'Michi', 'Gato', 'aprobada'),
+      ficha('c', 'Luna', 'Gato', 'rechazada'),
+    ];
+    await montarVista(
+      tester,
+      VistaCatalogoAnimales(
+        animales: animales,
+        perfil: perfilRevision,
+        revisionCompleta: true,
+      ),
+      tamano: const Size(760, 1300),
+    );
+    expect(find.byType(FondoListadoPatitas), findsOneWidget);
+    expect(find.text('3 fichas encontradas'), findsOneWidget);
+    expect(
+      tester
+          .widget<IndicadorResumenPatitas>(
+            find.byKey(const ValueKey('revision_filtro_aprobada')),
+          )
+          .contador,
+      1,
+    );
+    await tester.tap(find.byKey(const ValueKey('revision_filtro_aprobada')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 ficha encontrada'), findsOneWidget);
+    expect(find.text('Michi'), findsOneWidget);
+    expect(find.text('Aprobada'), findsOneWidget);
+    expect(find.text('Pendiente'), findsOneWidget);
+    expect(find.text('Copito'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('filtro_Perros')));
+    await tester.pumpAndSettle();
+    expect(find.text('No encontramos coincidencias'), findsOneWidget);
+    await tester.tap(find.text('Restablecer filtros'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 fichas encontradas'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('busqueda_catalogo')),
+      'PAT-c',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Luna'), findsOneWidget);
+    expect(find.text('Revisar ficha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await montarVista(
+      tester,
+      VistaCatalogoAnimales(
+        key: const ValueKey('publico'),
+        animales: animales,
+        perfil: perfilRevision,
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('revision_animales_resumen')),
+      findsNothing,
+    );
+    expect(find.text('Nuestros amigos del campus'), findsOneWidget);
+  });
+  testWidgets(
+    'RAD: revisión accesible y sin extender modo administrativo a otros roles',
+    (tester) async {
+      final animal = AnimalModelo.desdeSupabase({
+        'id_animal': 'rad-accesible',
+        'nombre': 'Animal de nombre largo',
+        'especie': 'Gato',
+        'activo': true,
+        'revision_administrativa': 'rechazada',
+      });
+      await montarVista(
+        tester,
+        VistaCatalogoAnimales(
+          animales: [animal],
+          perfil: perfilRevision,
+          revisionCompleta: true,
+        ),
+        tamano: const Size(320, 568),
+        escalaTexto: 2,
+      );
+      final boton = find.text('Revisar ficha');
+      await tester.scrollUntilVisible(
+        boton,
+        170,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+        maxScrolls: 30,
+      );
+      await tester.pumpAndSettle();
+      expect(boton, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      const general = PerfilUsuarioModelo(
+        idUsuario: '11111111-1111-4111-8111-111111111111',
+        idRol: 1,
+        rol: RolUsuario.usuarioGeneral,
+        nombreCompleto: 'General',
+        correo: 'general@espoch.edu.ec',
+        activo: true,
+      );
+      await montarVista(
+        tester,
+        VistaCatalogoAnimales(
+          key: const ValueKey('otro-rol'),
+          animales: [animal],
+          perfil: general,
+          revisionCompleta: true,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('revision_animales_resumen')),
+        findsNothing,
+      );
+      expect(find.text('Revisar ficha'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('MAC: animales propios conservan estados y combinan filtros', (
     tester,
   ) async {

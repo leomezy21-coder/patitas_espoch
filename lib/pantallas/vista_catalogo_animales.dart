@@ -19,6 +19,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool soloRegistrosPendientesRevision;
   final bool habilitarGestionArchivadas;
   final bool actualizarEnBarra;
+  final bool revisionCompleta;
   const VistaCatalogoAnimales({
     super.key,
     this.animales,
@@ -29,6 +30,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.soloRegistrosPendientesRevision = false,
     this.habilitarGestionArchivadas = false,
     this.actualizarEnBarra = false,
+    this.revisionCompleta = false,
   });
 
   /// Criterio unico para el contador y el listado de "Fichas pendientes"
@@ -96,6 +98,16 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   String _filtroEspecie = 'Todos';
+  String? _filtroRevision;
+  bool get _estiloRevision =>
+      widget.revisionCompleta &&
+      !widget.soloPropios &&
+      !widget.soloActivos &&
+      !widget.soloFichasPendientesSalud &&
+      !widget.soloRegistrosPendientesRevision &&
+      !widget.habilitarGestionArchivadas &&
+      widget.perfil?.activo == true &&
+      widget.perfil?.rolActivo == RolUsuario.administrador;
   String _terminoBusqueda = '';
   bool _mostrarArchivadas = false;
   String? _idDesarchivando;
@@ -188,8 +200,13 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             animal.nombre,
             animal.zonaHabitual,
             animal.caracteristicasFisicas,
+            if (_estiloRevision) animal.identificador,
           ].any((valor) => _normalizarTexto(valor).contains(termino));
-      return coincideEspecie && coincideTexto;
+      final coincideRevision =
+          !_estiloRevision ||
+          _filtroRevision == null ||
+          animal.revisionAdministrativa == _filtroRevision;
+      return coincideEspecie && coincideTexto && coincideRevision;
     }).toList();
   }
 
@@ -205,11 +222,13 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     final cambioModo =
         oldWidget.habilitarGestionArchivadas !=
             widget.habilitarGestionArchivadas ||
-        oldWidget.soloPropios != widget.soloPropios;
+        oldWidget.soloPropios != widget.soloPropios ||
+        oldWidget.revisionCompleta != widget.revisionCompleta;
 
     if (cambioPerfil || cambioModo) {
       _consulta++;
       _mostrarArchivadas = false;
+      _filtroRevision = null;
       _todosLosAnimales = widget.animales ?? const [];
       _error = null;
       _cargando = false;
@@ -247,6 +266,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     setState(() {
       _terminoBusqueda = '';
       _filtroEspecie = 'Todos';
+      _filtroRevision = null;
     });
   }
 
@@ -393,7 +413,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     );
     if (mounted &&
         (widget.soloFichasPendientesSalud ||
-            widget.soloRegistrosPendientesRevision) &&
+            widget.soloRegistrosPendientesRevision ||
+            _estiloRevision) &&
         widget.animales == null) {
       await _cargar();
     }
@@ -404,7 +425,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     if (widget.soloRegistrosPendientesRevision) {
       return FondoListadoPatitas(child: _construirRegistrosPendientes(context));
     }
-    if (_estiloPersonal) {
+    if (_estiloPersonal || _estiloRevision) {
       return FondoListadoPatitas(child: _construirCatalogo(context));
     }
     return _construirCatalogo(context);
@@ -454,6 +475,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                 children: [
                   if (_estiloPersonal)
                     _resumenPersonal()
+                  else if (_estiloRevision)
+                    _resumenRevision()
                   else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -486,7 +509,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                         ],
                       ],
                     ),
-                  if (!_estiloPersonal) ...[
+                  if (!_estiloPersonal && !_estiloRevision) ...[
                     const SizedBox(height: 6),
                     const Text(
                       'Conoce sus historias y sus zonas habituales.',
@@ -510,7 +533,9 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => FocusScope.of(context).unfocus(),
                     decoration: InputDecoration(
-                      hintText: 'Buscar por nombre, zona o rasgo',
+                      hintText: _estiloRevision
+                          ? 'Buscar por nombre, código, zona o rasgo'
+                          : 'Buscar por nombre, zona o rasgo',
                       hintStyle: const TextStyle(
                         color: TemaPatitas.colorTextoSecundario,
                         fontSize: 14,
@@ -584,6 +609,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                       _consultandoArchivadas
                           ? '${animales.length} '
                                 '${animales.length == 1 ? 'ficha archivada' : 'fichas archivadas'}'
+                          : _estiloRevision
+                          ? '${animales.length} ${animales.length == 1 ? 'ficha encontrada' : 'fichas encontradas'}'
                           : _estiloPersonal
                           ? '${animales.length} ${animales.length == 1 ? 'animal encontrado' : 'animales encontrados'}'
                           : '${animales.length} '
@@ -614,6 +641,176 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _resumenRevision() {
+    final base = _animalesBase;
+    final opciones = <(String?, String, IconData, Color, Color, Color)>[
+      (
+        null,
+        'Total de fichas',
+        Icons.pets_rounded,
+        const Color(0xFFE2EFF9),
+        const Color(0xFFB5D2E8),
+        _azulPersonal,
+      ),
+      (
+        'pendiente',
+        'Pendientes',
+        Icons.schedule_rounded,
+        const Color(0xFFFFF2D2),
+        const Color(0xFFF0BC85),
+        const Color(0xFF8A4305),
+      ),
+      (
+        'aprobada',
+        'Aprobadas',
+        Icons.check_circle_outline,
+        const Color(0xFFE6F4EC),
+        const Color(0xFF91C69B),
+        TemaPatitas.colorVerdeEsmeralda,
+      ),
+      (
+        'rechazada',
+        'Rechazadas',
+        Icons.cancel_outlined,
+        const Color(0xFFFCE8E6),
+        const Color(0xFFE7A8A3),
+        const Color(0xFF9C231C),
+      ),
+    ];
+    return Column(
+      key: const ValueKey('revision_animales_resumen'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Revisión administrativa',
+          style: TextStyle(
+            color: TemaPatitas.colorMarronOscuro,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text('Consulta y revisa las fichas registradas.'),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (contexto, limites) {
+            final escala = MediaQuery.textScalerOf(contexto).scale(12);
+            final columnas = escala > 17 || limites.maxWidth < 280
+                ? 1
+                : limites.maxWidth >= 560
+                ? 4
+                : 2;
+            final ancho = (limites.maxWidth - (columnas - 1) * 8) / columnas;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (estado, etiqueta, icono, fondo, borde, texto)
+                    in opciones)
+                  SizedBox(
+                    width: ancho,
+                    child: IndicadorResumenPatitas(
+                      key: ValueKey('revision_filtro_${estado ?? 'todos'}'),
+                      etiqueta: etiqueta,
+                      contador: estado == null
+                          ? base.length
+                          : base
+                                .where(
+                                  (a) => a.revisionAdministrativa == estado,
+                                )
+                                .length,
+                      icono: icono,
+                      colorFondo: fondo,
+                      colorBorde: borde,
+                      colorTexto: texto,
+                      seleccionada: _filtroRevision == estado,
+                      alPresionar: () => setState(
+                        () => _filtroRevision = _filtroRevision == estado
+                            ? null
+                            : estado,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (base.any((a) => !a.activo)) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Incluye fichas inactivas.',
+            style: TextStyle(
+              color: TemaPatitas.colorTextoSecundario,
+              fontSize: 12,
+            ),
+          ),
+        ],
+        if (base.any(
+          (a) => ![
+            'pendiente',
+            'aprobada',
+            'rechazada',
+          ].contains(a.revisionAdministrativa),
+        )) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'El total incluye fichas sin estado de revisión reconocido.',
+            style: TextStyle(
+              color: TemaPatitas.colorTextoSecundario,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _insigniaRevision(AnimalModelo animal) {
+    final (
+      etiqueta,
+      icono,
+      fondo,
+      borde,
+      texto,
+    ) = switch (animal.revisionAdministrativa) {
+      'pendiente' => (
+        'Pendiente',
+        Icons.schedule_rounded,
+        const Color(0xFFFFF2D2),
+        const Color(0xFFF0BC85),
+        const Color(0xFF8A4305),
+      ),
+      'aprobada' => (
+        'Aprobada',
+        Icons.check_circle_outline,
+        const Color(0xFFE6F4EC),
+        const Color(0xFF91C69B),
+        TemaPatitas.colorVerdeEsmeralda,
+      ),
+      'rechazada' => (
+        'Rechazada',
+        Icons.cancel_outlined,
+        const Color(0xFFFCE8E6),
+        const Color(0xFFE7A8A3),
+        const Color(0xFF9C231C),
+      ),
+      _ => (
+        'Sin información',
+        Icons.info_outline,
+        const Color(0xFFF0EEEA),
+        const Color(0xFFD6D1CC),
+        TemaPatitas.colorTextoSecundario,
+      ),
+    };
+    return InsigniaListadoPatitas(
+      etiqueta: etiqueta,
+      icono: icono,
+      fondo: fondo,
+      borde: borde,
+      texto: texto,
     );
   }
 
@@ -1074,6 +1271,26 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                         ),
                       ),
                       const SizedBox(height: 6),
+                      if (_estiloRevision) ...[
+                        const Text(
+                          'Revisión administrativa',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: TemaPatitas.colorTextoSecundario,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        _insigniaRevision(animal),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Estado general',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: TemaPatitas.colorTextoSecundario,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                      ],
                       InsigniaEstadoAnimal(animal: animal),
                       if (!animal.activo) ...[
                         const SizedBox(height: 6),
@@ -1168,6 +1385,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                         label: Text(
                           _estiloPersonal
                               ? 'Ver ficha del animal'
+                              : _estiloRevision
+                              ? 'Revisar ficha'
                               : 'Conocer su ficha',
                           textAlign: TextAlign.center,
                         ),
@@ -1217,7 +1436,10 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     final sinPendientesRevision = widget.soloRegistrosPendientesRevision;
     final sinPendientes = sinPendientesSalud || sinPendientesRevision;
     final hayFiltrosActivos =
-        _terminoBusqueda.trim().isNotEmpty || _filtroEspecie != 'Todos';
+        _terminoBusqueda.trim().isNotEmpty ||
+        _filtroEspecie != 'Todos' ||
+        (_estiloRevision && _filtroRevision != null);
+    final sinRevision = _estiloRevision && _animalesBase.isEmpty;
     final sinPropios = _estiloPersonal && _animalesBase.isEmpty;
 
     return Padding(
@@ -1255,6 +1477,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             Text(
               sinPropios
                   ? 'Aún no has registrado animales.'
+                  : sinRevision
+                  ? 'No hay fichas disponibles'
                   : _consultandoArchivadas && !hayFiltrosActivos
                   ? 'No hay fichas archivadas'
                   : sinPendientesRevision && !hayFiltrosActivos
@@ -1273,6 +1497,10 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             Text(
               sinPropios
                   ? 'Los animales que registres aparecerán aquí.'
+                  : sinRevision
+                  ? 'Las fichas disponibles para revisión aparecerán aquí.'
+                  : _estiloRevision
+                  ? 'Prueba con otra búsqueda o cambia los filtros.'
                   : _consultandoArchivadas && !hayFiltrosActivos
                   ? 'Las fichas que archives aparecerán en esta sección.'
                   : sinPendientesRevision && !hayFiltrosActivos
@@ -1287,7 +1515,9 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                 height: 1.4,
               ),
             ),
-            if (!sinPropios && (!sinPendientes || hayFiltrosActivos)) ...[
+            if (!sinPropios &&
+                !sinRevision &&
+                (!sinPendientes || hayFiltrosActivos)) ...[
               const SizedBox(height: 12),
               TextButton.icon(
                 onPressed: _restablecerFiltros,

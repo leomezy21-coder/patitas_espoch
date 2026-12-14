@@ -45,12 +45,20 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
         : 'Revisión de animales';
 
     final personal = widget.soloPropios;
+    final revision =
+        !personal &&
+        !widget.soloFichasPendientesSalud &&
+        !widget.soloRegistrosPendientesRevision &&
+        widget.perfil.activo &&
+        widget.perfil.rolActivo == RolUsuario.administrador;
+    final actualizarEnBarra =
+        personal || revision || widget.soloRegistrosPendientesRevision;
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: personal
+        toolbarHeight: personal || revision
             ? (MediaQuery.textScalerOf(context).scale(18) > 24 ? 112 : 64)
             : null,
-        title: personal
+        title: personal || revision
             ? Text(
                 titulo,
                 maxLines: 3,
@@ -60,10 +68,8 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
                 ),
               )
             : Text(titulo),
-        backgroundColor: personal || widget.soloRegistrosPendientesRevision
-            ? TemaPatitas.colorCremaFondo
-            : null,
-        foregroundColor: personal || widget.soloRegistrosPendientesRevision
+        backgroundColor: actualizarEnBarra ? TemaPatitas.colorCremaFondo : null,
+        foregroundColor: actualizarEnBarra
             ? TemaPatitas.colorMarronOscuro
             : null,
         actions: [
@@ -76,9 +82,13 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
               },
               icon: const Icon(Icons.refresh_rounded),
             )
-          else if (widget.soloRegistrosPendientesRevision)
+          else if (revision || widget.soloRegistrosPendientesRevision)
             IconButton(
-              key: const ValueKey('registros_pendientes_recargar'),
+              key: ValueKey(
+                revision
+                    ? 'revision_animales_recargar'
+                    : 'registros_pendientes_recargar',
+              ),
               tooltip: 'Actualizar catálogo',
               onPressed: () async {
                 await _catalogo.currentState?.actualizarDesdeBarra();
@@ -89,15 +99,14 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
       ),
       body: SafeArea(
         child: VistaCatalogoAnimales(
-          key: personal || widget.soloRegistrosPendientesRevision
-              ? _catalogo
-              : null,
+          key: actualizarEnBarra ? _catalogo : null,
           perfil: widget.perfil,
           soloPropios: widget.soloPropios,
           soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
           soloRegistrosPendientesRevision:
               widget.soloRegistrosPendientesRevision,
-          actualizarEnBarra: personal || widget.soloRegistrosPendientesRevision,
+          actualizarEnBarra: actualizarEnBarra,
+          revisionCompleta: revision,
         ),
       ),
     );
