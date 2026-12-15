@@ -441,4 +441,34 @@ abstract final class ServicioRevisionAnimales {
   static Future<List<Map<String, dynamic>>> historialReaperturas(
     String idAnimal,
   ) => _historial('obtener_historial_reaperturas_animal', idAnimal);
+
+  static Future<Map<String, String>> obtenerResponsablesHistorial(
+    String idAnimal,
+  ) async {
+    if (idAnimal.trim().isEmpty) {
+      throw ArgumentError('El identificador del animal es obligatorio.');
+    }
+
+    final respuesta = await Supabase.instance.client.rpc(
+      'obtener_responsables_historial_animal',
+      params: {'p_id_animal': idAnimal},
+    );
+
+    if (respuesta is! Map) {
+      throw const FormatException('La respuesta de responsables no es valida.');
+    }
+
+    final responsables = <String, String>{};
+
+    for (final entrada in respuesta.entries) {
+      final id = entrada.key;
+      final nombre = entrada.value;
+
+      if (id is String && nombre is String && nombre.trim().isNotEmpty) {
+        responsables[id] = nombre.trim();
+      }
+    }
+
+    return Map<String, String>.unmodifiable(responsables);
+  }
 }

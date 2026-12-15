@@ -1,3 +1,5 @@
+import '../pantallas/pantalla_historial_ficha_animal.dart';
+
 import '../pantallas/pantalla_sustituir_fotografia_animal.dart';
 import '../servicios/servicio_fotografias_animales.dart';
 
@@ -348,6 +350,20 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
     }
   }
 
+  bool get _puedeConsultarHistorial => _esPersonal && !_animal.esDemostracion;
+
+  Future<void> _abrirHistorialFicha() async {
+    if (_ocupado || !_esPersonal || _animal.esDemostracion) {
+      return;
+    }
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PantallaHistorialFichaAnimal(animal: _animal),
+      ),
+    );
+  }
+
   Future<void> _cambiarFotografia() async {
     if (_ocupado || !_puedeCambiarFotografia) return;
 
@@ -559,7 +575,8 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
         (!_estadoGestionable &&
             !_puedeEditar &&
             !_puedeDecidir &&
-            !_puedeReabrir)) {
+            !_puedeReabrir &&
+            !_puedeConsultarHistorial)) {
       return const SizedBox.shrink();
     }
 
@@ -616,6 +633,14 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF594434),
             ),
+          ),
+
+        if (_puedeConsultarHistorial)
+          OutlinedButton.icon(
+            key: ValueKey('historial_ficha_${_animal.id}'),
+            onPressed: _ocupado ? null : _abrirHistorialFicha,
+            icon: const Icon(Icons.history),
+            label: const Text('Historial de la ficha'),
           ),
 
         if (_puedeCambiarFotografia && !widget.mostrarAccesoRevision)
