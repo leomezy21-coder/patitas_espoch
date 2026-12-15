@@ -50,7 +50,8 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
         !widget.soloFichasPendientesSalud &&
         !widget.soloRegistrosPendientesRevision &&
         widget.perfil.activo &&
-        widget.perfil.rolActivo == RolUsuario.administrador;
+        (widget.perfil.rolActivo == RolUsuario.administrador ||
+            widget.perfil.rolActivo == RolUsuario.personalAutorizado);
     final actualizarEnBarra =
         personal || revision || widget.soloRegistrosPendientesRevision;
     return Scaffold(

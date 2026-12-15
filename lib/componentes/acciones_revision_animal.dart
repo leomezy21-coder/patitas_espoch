@@ -1,0 +1,594 @@
+import 'package:flutter/material.dart';
+
+import '../modelos/animal_modelo.dart';
+import '../modelos/perfil_usuario_modelo.dart';
+import '../pantallas/pantalla_decision_administrativa_animal.dart';
+import '../pantallas/pantalla_editar_ficha_animal.dart';
+import '../pantallas/pantalla_reapertura_animal.dart';
+import '../pantallas/pantalla_recomendacion_animal.dart';
+import '../pantallas/pantalla_verificacion_fisica_animal.dart';
+import '../servicios/servicio_animales.dart';
+import '../servicios/servicio_revision_animales.dart';
+
+class AccionesRevisionAnimal extends StatefulWidget {
+  final AnimalModelo animal;
+  final PerfilUsuarioModelo perfil;
+  final VoidCallback? alActualizar;
+
+  const AccionesRevisionAnimal({
+    super.key,
+    required this.animal,
+    required this.perfil,
+    this.alActualizar,
+  });
+
+  @override
+  State<AccionesRevisionAnimal> createState() =>
+      _AccionesRevisionAnimalEstado();
+}
+
+class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
+  bool _procesando = false;
+
+  AnimalModelo get _animal => widget.animal;
+
+  bool get _esAdministrador =>
+      widget.perfil.activo &&
+      widget.perfil.rolActivo == RolUsuario.administrador;
+
+  bool get _esPersonalAutorizado =>
+      widget.perfil.activo &&
+      widget.perfil.rolActivo == RolUsuario.personalAutorizado;
+
+  bool get _esPersonal => _esAdministrador || _esPersonalAutorizado;
+
+  bool get _esResponsable =>
+      _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario);
+
+  bool get _estadoGestionable =>
+      _animal.activo &&
+      !_animal.esDemostracion &&
+      (_animal.estaPendiente || _animal.estaEnRevision || _animal.estaDevuelta);
+
+  bool get _puedeTomar =>
+      _esPersonal && _estadoGestionable && !_animal.tieneRevisionAsignada;
+
+  bool get _puedeLiberar =>
+      _esPersonal &&
+      _estadoGestionable &&
+      _animal.tieneRevisionAsignada &&
+      (_esAdministrador || _esResponsable);
+
+  bool get _puedeAsignarse =>
+      _esAdministrador &&
+      _estadoGestionable &&
+      _animal.tieneRevisionAsignada &&
+      !_esResponsable;
+
+  bool get _puedeEditar =>
+      _esPersonal &&
+      !_animal.esDemostracion &&
+      _animal.permiteEdicionBasica &&
+      (!_animal.tieneRevisionAsignada || _esResponsable || _esAdministrador);
+
+  bool get _puedeVerificar =>
+      _esPersonal &&
+      !_animal.esDemostracion &&
+      _animal.permiteVerificacionFisica &&
+      _esResponsable;
+
+  bool get _puedeRecomendar =>
+      _esPersonal &&
+      !_animal.esDemostracion &&
+      _animal.permiteRecomendacion &&
+      _esResponsable;
+
+  bool get _puedeDecidir =>
+      _esAdministrador &&
+      !_animal.esDemostracion &&
+      _animal.permiteDecisionAdministrativa;
+
+  bool get _puedeReabrir =>
+      _esAdministrador && !_animal.esDemostracion && _animal.permiteReapertura;
+
+  bool get _ocupado =>
+      _procesando || ServicioRevisionAnimales.operacionEnCurso(_animal.id);
+
+  void _mostrarMensaje(String mensaje, {bool error = false}) {
+    if (!mounted) return;
+
+    final mensajero = ScaffoldMessenger.of(context);
+
+    mensajero.hideCurrentSnackBar();
+
+    mensajero.showSnackBar(
+      SnackBar(
+        content: Text(mensaje),
+        backgroundColor: error
+            ? const Color(0xFF991B1B)
+            : const Color(0xFF14563C),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _ejecutar({
+    required Future<void> Function() operacion,
+    required String mensajeExito,
+  }) async {
+    if (!mounted || _ocupado) return;
+
+    setState(() {
+      _procesando = true;
+    });
+
+    try {
+      await operacion();
+
+      if (!mounted) return;
+
+      _mostrarMensaje(mensajeExito);
+
+      widget.alActualizar?.call();
+    } catch (error) {
+      if (!mounted) return;
+
+      _mostrarMensaje(ServicioAnimales.mensajeError(error), error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _procesando = false;
+        });
+      }
+    }
+  }
+
+  Future<bool> _confirmar({
+    required String titulo,
+    required String mensaje,
+    required String textoConfirmacion,
+  }) async {
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (contexto) {
+        return AlertDialog(
+          title: Text(titulo),
+          content: Text(mensaje),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(contexto).pop(false);
+              },
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(contexto).pop(true);
+              },
+              child: Text(textoConfirmacion),
+            ),
+          ],
+        );
+      },
+    );
+
+    return confirmado == true;
+  }
+
+  Future<String?> _solicitarMotivo({
+    required String titulo,
+    required String descripcion,
+    required String textoConfirmacion,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _DialogoMotivoRevision(
+        titulo: titulo,
+        descripcion: descripcion,
+        textoConfirmacion: textoConfirmacion,
+      ),
+    );
+  }
+
+  // ==================================================
+  // TOMAR REVISION
+  // ==================================================
+
+  Future<void> _reabrirFicha() async {
+    if (!_puedeReabrir || _ocupado) return;
+
+    final resultado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PantallaReaperturaAnimal(animal: _animal, perfil: widget.perfil),
+      ),
+    );
+
+    if (!mounted || resultado != true) return;
+
+    _mostrarMensaje(
+      'Ficha reabierta. Se ha iniciado un nuevo ciclo de revision.',
+    );
+
+    widget.alActualizar?.call();
+  }
+
+  Future<void> _tomarDecision() async {
+    if (!_puedeDecidir || _ocupado) return;
+
+    final resultado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaDecisionAdministrativaAnimal(
+          animal: _animal,
+          perfil: widget.perfil,
+        ),
+      ),
+    );
+
+    if (!mounted || resultado != true) return;
+
+    _mostrarMensaje('La decisión administrativa fue registrada correctamente.');
+
+    widget.alActualizar?.call();
+  }
+
+  Future<void> _emitirRecomendacion() async {
+    if (!_puedeRecomendar || _ocupado) return;
+
+    final resultado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PantallaRecomendacionAnimal(animal: _animal, perfil: widget.perfil),
+      ),
+    );
+
+    if (!mounted || resultado != true) return;
+
+    _mostrarMensaje(
+      'Recomendación enviada. La ficha está pendiente de decisión.',
+    );
+
+    widget.alActualizar?.call();
+  }
+
+  Future<void> _verificarFisicamente() async {
+    if (!_puedeVerificar || _ocupado) return;
+
+    final resultado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaVerificacionFisicaAnimal(
+          animal: _animal,
+          perfil: widget.perfil,
+        ),
+      ),
+    );
+
+    if (!mounted || resultado != true) return;
+
+    _mostrarMensaje('La verificación física fue registrada correctamente.');
+
+    widget.alActualizar?.call();
+  }
+
+  Future<void> _editarFicha() async {
+    if (!_puedeEditar || _ocupado) return;
+
+    final resultado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PantallaEditarFichaAnimal(animal: _animal, perfil: widget.perfil),
+      ),
+    );
+
+    if (!mounted || resultado != true) return;
+
+    _mostrarMensaje('La ficha fue actualizada correctamente.');
+
+    widget.alActualizar?.call();
+  }
+
+  Future<void> _tomarRevision() async {
+    if (!_puedeTomar || _ocupado) return;
+
+    final animal = _animal;
+
+    final confirmado = await _confirmar(
+      titulo: 'Tomar revisión',
+      mensaje:
+          'Serás responsable de revisar la ficha de '
+          '${animal.nombre}, comprobar sus datos y '
+          'realizar la verificación física correspondiente.',
+      textoConfirmacion: 'Tomar revisión',
+    );
+
+    if (!mounted || !confirmado) return;
+
+    await _ejecutar(
+      operacion: () async {
+        await ServicioRevisionAnimales.tomarRevision(animal);
+      },
+      mensajeExito: 'La ficha fue asignada correctamente a tu usuario.',
+    );
+  }
+
+  // ==================================================
+  // LIBERAR REVISION
+  // ==================================================
+
+  Future<void> _liberarRevision() async {
+    if (!_puedeLiberar || _ocupado) return;
+
+    final animal = _animal;
+
+    final motivo = await _solicitarMotivo(
+      titulo: 'Liberar revisión',
+      descripcion:
+          'La ficha de ${animal.nombre} quedará sin '
+          'responsable. Los registros anteriores '
+          'se conservarán en su historial.',
+      textoConfirmacion: 'Liberar revisión',
+    );
+
+    if (!mounted || motivo == null) return;
+
+    await _ejecutar(
+      operacion: () async {
+        await ServicioRevisionAnimales.liberarRevision(
+          animal: animal,
+          motivo: motivo,
+        );
+      },
+      mensajeExito: 'La revisión fue liberada correctamente.',
+    );
+  }
+
+  // ==================================================
+  // REASIGNACION AL ADMINISTRADOR ACTUAL
+  // ==================================================
+
+  Future<void> _asignarmeRevision() async {
+    if (!_puedeAsignarse || _ocupado) return;
+
+    final animal = _animal;
+    final idResponsable = widget.perfil.idUsuario;
+
+    final motivo = await _solicitarMotivo(
+      titulo: 'Asignarme esta revisión',
+      descripcion:
+          'La ficha de ${animal.nombre} dejará de estar '
+          'asignada al responsable actual y pasará '
+          'a estar bajo tu responsabilidad.',
+      textoConfirmacion: 'Confirmar reasignación',
+    );
+
+    if (!mounted || motivo == null) return;
+
+    await _ejecutar(
+      operacion: () async {
+        await ServicioRevisionAnimales.asignarRevision(
+          animal: animal,
+          idResponsable: idResponsable,
+          motivo: motivo,
+        );
+      },
+      mensajeExito: 'La revisión fue reasignada correctamente.',
+    );
+  }
+
+  // ==================================================
+  // COMPONENTES VISUALES
+  // ==================================================
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_esPersonal ||
+        (!_estadoGestionable &&
+            !_puedeEditar &&
+            !_puedeDecidir &&
+            !_puedeReabrir)) {
+      return const SizedBox.shrink();
+    }
+
+    if (_ocupado) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 19,
+              height: 19,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text('Procesando...'),
+          ],
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (_puedeReabrir)
+          FilledButton.icon(
+            key: ValueKey('reabrir_ficha_${_animal.id}'),
+            onPressed: _reabrirFicha,
+            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            label: const Text('Reabrir ficha'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF14563C),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeDecidir)
+          FilledButton.icon(
+            key: ValueKey('decision_administrativa_${_animal.id}'),
+            onPressed: _tomarDecision,
+            icon: const Icon(Icons.gavel_rounded, size: 18),
+            label: const Text('Tomar decisión'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF594434),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeRecomendar)
+          FilledButton.icon(
+            key: ValueKey('emitir_recomendacion_${_animal.id}'),
+            onPressed: _emitirRecomendacion,
+            icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+            label: const Text('Emitir recomendación'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF6B21A8),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeVerificar)
+          FilledButton.icon(
+            key: ValueKey('verificar_fisicamente_${_animal.id}'),
+            onPressed: _verificarFisicamente,
+            icon: const Icon(Icons.fact_check_outlined, size: 18),
+            label: const Text('Verificar físicamente'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF14563C),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeEditar)
+          OutlinedButton.icon(
+            key: ValueKey('editar_ficha_${_animal.id}'),
+            onPressed: _editarFicha,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('Editar ficha'),
+          ),
+
+        if (_puedeTomar)
+          FilledButton.icon(
+            key: ValueKey('tomar_revision_${_animal.id}'),
+            onPressed: _tomarRevision,
+            icon: const Icon(Icons.assignment_ind_outlined, size: 18),
+            label: const Text('Tomar revisión'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF795548),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeAsignarse)
+          OutlinedButton.icon(
+            key: ValueKey('asignarme_revision_${_animal.id}'),
+            onPressed: _asignarmeRevision,
+            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+            label: const Text('Asignarme'),
+          ),
+
+        if (_puedeLiberar)
+          OutlinedButton.icon(
+            key: ValueKey('liberar_revision_${_animal.id}'),
+            onPressed: _liberarRevision,
+            icon: const Icon(Icons.person_remove_outlined, size: 18),
+            label: const Text('Liberar'),
+          ),
+      ],
+    );
+  }
+}
+
+// ====================================================
+// DIALOGO REUTILIZABLE PARA SOLICITAR JUSTIFICACIONES
+// ====================================================
+
+class _DialogoMotivoRevision extends StatefulWidget {
+  final String titulo;
+  final String descripcion;
+  final String textoConfirmacion;
+
+  const _DialogoMotivoRevision({
+    required this.titulo,
+    required this.descripcion,
+    required this.textoConfirmacion,
+  });
+
+  @override
+  State<_DialogoMotivoRevision> createState() => _DialogoMotivoRevisionEstado();
+}
+
+class _DialogoMotivoRevisionEstado extends State<_DialogoMotivoRevision> {
+  final _formulario = GlobalKey<FormState>();
+
+  final _controlador = TextEditingController();
+
+  @override
+  void dispose() {
+    _controlador.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    if (_formulario.currentState?.validate() != true) {
+      return;
+    }
+
+    Navigator.of(context).pop(_controlador.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.titulo),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formulario,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.descripcion),
+
+              const SizedBox(height: 18),
+
+              TextFormField(
+                controller: _controlador,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Motivo obligatorio',
+                  hintText: 'Describe el motivo de esta operación',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
+                validator: (valor) {
+                  if (valor == null || valor.trim().isEmpty) {
+                    return 'Debes ingresar un motivo.';
+                  }
+
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+          },
+          child: const Text('Cancelar'),
+        ),
+
+        FilledButton(
+          onPressed: _confirmar,
+          child: Text(widget.textoConfirmacion),
+        ),
+      ],
+    );
+  }
+}
