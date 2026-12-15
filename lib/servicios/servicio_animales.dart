@@ -98,14 +98,18 @@ abstract final class ServicioAnimales {
   /// bloqueos de operaciones pendientes siempre se verifican en Supabase.
   static String validarDatosEliminacion(String motivo, String confirmacion) {
     if (confirmacion != 'ELIMINAR') {
-      throw const ErrorAnimales('Escribe ELIMINAR para confirmar la operación.');
+      throw const ErrorAnimales(
+        'Escribe ELIMINAR para confirmar la operación.',
+      );
     }
     final limpio = motivo.trim();
     if (limpio.isEmpty) {
       throw const ErrorAnimales('Debes ingresar el motivo de eliminación.');
     }
     if (limpio.runes.length > 500) {
-      throw const ErrorAnimales('El motivo no puede superar los 500 caracteres.');
+      throw const ErrorAnimales(
+        'El motivo no puede superar los 500 caracteres.',
+      );
     }
     return limpio;
   }
@@ -122,7 +126,9 @@ abstract final class ServicioAnimales {
       throw const ErrorAnimales('Selecciona una ficha válida.');
     }
     if (!_eliminacionesEnCurso.add(id)) {
-      throw const ErrorAnimales('Ya hay una eliminación en curso para esta ficha.');
+      throw const ErrorAnimales(
+        'Ya hay una eliminación en curso para esta ficha.',
+      );
     }
     try {
       await proveedor.eliminar(id, motivo: limpio, confirmacion: confirmacion);
@@ -155,7 +161,8 @@ abstract final class ServicioAnimales {
         return 'La operación no está permitida en el estado actual. '
             'Revisa si existen operaciones pendientes y actualiza la ficha.';
       }
-      if (error.code == '55P03' || error.code == '40001' ||
+      if (error.code == '55P03' ||
+          error.code == '40001' ||
           error.code == '40P01') {
         return 'La ficha está siendo modificada. Actualiza antes de reintentar.';
       }
@@ -245,11 +252,9 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
 
   @override
   Future<void> revisar(String id, String resultado, String observacion) async {
-    await _rpc('revisar_registro_animal', {
-      'p_id_animal': id,
-      'p_resultado': resultado,
-      'p_observacion': observacion,
-    });
+    throw const ErrorAnimales(
+      'La revisión directa fue reemplazada por el nuevo ciclo de revisión administrativa.',
+    );
   }
 
   @override
@@ -288,7 +293,10 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
     required String motivo,
     required String confirmacion,
   }) async {
-    final limpio = ServicioAnimales.validarDatosEliminacion(motivo, confirmacion);
+    final limpio = ServicioAnimales.validarDatosEliminacion(
+      motivo,
+      confirmacion,
+    );
     final datos = await _rpc('eliminar_ficha_animal', {
       'p_id_animal': id,
       'p_motivo': limpio,

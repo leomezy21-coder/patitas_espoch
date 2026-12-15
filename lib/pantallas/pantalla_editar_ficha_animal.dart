@@ -75,7 +75,7 @@ class _PantallaEditarFichaAnimalEstado
       text: _animal.caracteristicasFisicas,
     );
 
-    _observaciones = TextEditingController();
+    _observaciones = TextEditingController(text: _animal.observaciones);
 
     _especie = _animal.especie;
     _sexo = _animal.sexo;
@@ -385,7 +385,11 @@ class _PantallaEditarFichaAnimalEstado
                           _selector(
                             etiqueta: 'Sexo',
                             valor: _sexo,
-                            opciones: const ['Macho', 'Hembra', 'Desconocido'],
+                            opciones: const [
+                              'Macho',
+                              'Hembra',
+                              'No identificado',
+                            ],
                             icono: Icons.wc_rounded,
                             alCambiar: (valor) {
                               if (valor == null) return;

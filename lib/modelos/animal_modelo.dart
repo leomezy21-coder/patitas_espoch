@@ -32,6 +32,7 @@ class AnimalModelo {
   final String nombre;
   final String especie; // 'Perro' o 'Gato'
   final String caracteristicasFisicas;
+  final String observaciones;
   final String zonaHabitual;
   final String? idZonaHabitual;
   final String? urlFotografia;
@@ -66,6 +67,7 @@ class AnimalModelo {
     required this.nombre,
     required this.especie,
     required this.caracteristicasFisicas,
+    this.observaciones = '',
     required this.zonaHabitual,
     this.idZonaHabitual,
     this.urlFotografia,
@@ -155,6 +157,17 @@ class AnimalModelo {
 
   bool get permiteReapertura => !activo && !esDemostracion && estaRechazada;
 
+  /// Indica si el estado permite archivar voluntariamente la ficha.
+  bool get permiteArchivadoOrdinario =>
+      !esDemostracion &&
+      activo &&
+      !tieneRevisionAsignada &&
+      (estaPendiente || estaAprobada);
+
+  /// Indica si el estado permite solicitar la eliminacion logica.
+  bool get permiteEliminacionLogica =>
+      !esDemostracion && !activo && (estaArchivada || estaRechazada);
+
   bool get permiteRestauracionOrdinaria => estaArchivada && !esDemostracion;
 
   bool revisionAsignadaAlUsuario(String idUsuario) =>
@@ -219,6 +232,7 @@ class AnimalModelo {
       raza: texto('raza'),
       sexo: texto('sexo'),
       caracteristicasFisicas: texto('caracteristicas_fisicas'),
+      observaciones: texto('observaciones'),
       zonaHabitual: texto('zona_habitual'),
       idZonaHabitual: datos['id_zona_habitual'] as String?,
       urlFotografia: texto('url_fotografia').trim().isEmpty

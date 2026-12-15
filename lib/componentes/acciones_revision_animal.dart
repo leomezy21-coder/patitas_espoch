@@ -220,6 +220,9 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
     if (!_puedeAbrirRevision || _ocupado) return;
 
     final animalInicial = _animal;
+    final perfilActual = widget.perfil;
+    final navegador = Navigator.of(context);
+    final mensajero = ScaffoldMessenger.of(context);
 
     setState(() {
       _procesando = true;
@@ -230,31 +233,33 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
         await ServicioRevisionAnimales.tomarRevision(animalInicial);
       }
 
-      if (!mounted) return;
+      if (!navegador.mounted) return;
 
-      await Navigator.of(context).push<void>(
+      await navegador.push<void>(
         MaterialPageRoute(
           builder: (_) => PantallaTrabajoRevisionAnimal(
             animal: animalInicial,
-            perfil: widget.perfil,
+            perfil: perfilActual,
           ),
         ),
       );
 
-      if (!mounted) return;
-
-      widget.alActualizar?.call();
+      if (mounted) {
+        widget.alActualizar?.call();
+      }
     } catch (error) {
-      if (!mounted) return;
+      if (mensajero.mounted) {
+        mensajero.showSnackBar(
+          SnackBar(
+            content: Text(ServicioAnimales.mensajeError(error)),
+            backgroundColor: const Color(0xFF991B1B),
+          ),
+        );
+      }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(ServicioAnimales.mensajeError(error)),
-          backgroundColor: const Color(0xFF991B1B),
-        ),
-      );
-
-      widget.alActualizar?.call();
+      if (mounted) {
+        widget.alActualizar?.call();
+      }
     } finally {
       if (mounted) {
         setState(() {

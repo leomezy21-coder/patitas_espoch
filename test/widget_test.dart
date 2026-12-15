@@ -1257,7 +1257,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(VistaCatalogoAnimales), findsOneWidget);
-      expect(find.text('Chocolate'), findsOneWidget);
+      expect(find.text('Nuestros amigos del campus'), findsOneWidget);
+
+      // Los animales de demostracion no deben aparecer
+      // como registros reales del catalogo comunitario.
+      expect(find.text('Chocolate'), findsNothing);
 
       // Volver a Inicio y cambiar a administrador para verificar el nuevo inicio de administrador
       await tester.tap(find.text('Inicio'));

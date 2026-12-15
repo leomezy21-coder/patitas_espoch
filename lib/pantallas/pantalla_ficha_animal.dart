@@ -1,3 +1,5 @@
+import 'pantalla_historial_ficha_animal.dart';
+
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -109,12 +111,21 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
   bool _eliminando = false;
   bool _eliminada = false;
 
-  bool get _puedeEliminarFicha =>
+  bool get _esAdministradorActivo =>
       widget.perfil?.activo == true &&
-      widget.perfil?.rolActivo == RolUsuario.administrador &&
-      !animal.activo &&
+      widget.perfil?.rolActivo == RolUsuario.administrador;
+
+  bool get _puedeArchivarFicha =>
+      _esAdministradorActivo && !_eliminada && animal.permiteArchivadoOrdinario;
+
+  bool get _puedeRestaurarFicha =>
+      _esAdministradorActivo &&
       !animal.esDemostracion &&
-      !_eliminada;
+      !_eliminada &&
+      animal.permiteRestauracionOrdinaria;
+
+  bool get _puedeEliminarFicha =>
+      _esAdministradorActivo && !_eliminada && animal.permiteEliminacionLogica;
   String? _error;
   //openrouter
   bool _probandoRuta = false;
@@ -396,6 +407,8 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
   }
 
   Future<void> _archivarFicha() async {
+    if (!_puedeArchivarFicha) return;
+
     final perfilActual = widget.perfil;
     if (_archivando ||
         _desarchivando ||
@@ -446,6 +459,10 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
 
     setState(() => _archivando = true);
     try {
+      if (!mounted || !_puedeArchivarFicha) {
+        if (mounted) setState(() => _archivando = false);
+        return;
+      }
       final actualizada = await ServicioAnimales.proveedor.archivar(animal.id);
       if (!mounted) return;
       setState(() {
@@ -470,6 +487,8 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
   }
 
   Future<void> _desarchivarFicha() async {
+    if (!_puedeRestaurarFicha) return;
+
     final perfilActual = widget.perfil;
 
     // Validar los permisos y el estado de la ficha.
@@ -499,9 +518,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
       if (!mounted || confirmar != true) return;
 
       // Volver a comprobar los permisos después del diálogo.
-      if (widget.perfil?.activo != true ||
-          widget.perfil?.rolActivo != RolUsuario.administrador ||
-          animal.activo) {
+      if (!_puedeRestaurarFicha) {
         return;
       }
 
@@ -986,16 +1003,23 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
       return const [];
     }
     final accionesRol = <Widget>[
-      if (perfilActual.rol.puedeRevisarRegistros && animal.activo)
-        _construirBotonAccionSecundaria(
-          contextoMenu: contextoMenu,
-          etiqueta: 'Revisar registro básico',
-          subtitulo: 'Aprobar o rechazar datos iniciales y fotografía',
-          icono: Icons.fact_check_outlined,
-          colorFondoIcono: const Color(0xFFFBE29D),
-          colorIcono: ColoresAnimalesPatitas.cafe,
-          alPresionar: () => _evaluar(TipoEvaluacionAnimal.revision),
+      if (perfilActual.activo &&
+          !animal.esDemostracion &&
+          (perfilActual.rolActivo == RolUsuario.administrador ||
+              perfilActual.rolActivo == RolUsuario.personalAutorizado))
+        OutlinedButton.icon(
+          key: ValueKey('historial_directo_ficha_${animal.id}'),
+          icon: const Icon(Icons.history_rounded),
+          label: const Text('Historial de la ficha'),
+          onPressed: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => PantallaHistorialFichaAnimal(animal: animal),
+              ),
+            );
+          },
         ),
+
       if (perfilActual.rol == RolUsuario.administrador &&
           animal.activo &&
           !animal.esDemostracion)
@@ -1054,10 +1078,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
         ),
     ];
     final accionesEstado = <Widget>[
-      if (perfilActual.activo &&
-          perfilActual.rol == RolUsuario.administrador &&
-          animal.activo &&
-          !animal.esDemostracion)
+      if (_puedeArchivarFicha)
         _construirBotonAccionSecundaria(
           contextoMenu: contextoMenu,
           key: const ValueKey('boton_archivar_ficha'),
@@ -1071,10 +1092,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
               ? null
               : _archivarFicha,
         ),
-      if (perfilActual.activo &&
-          perfilActual.rolActivo == RolUsuario.administrador &&
-          !animal.activo &&
-          !animal.esDemostracion)
+      if (_puedeRestaurarFicha)
         _construirBotonAccionSecundaria(
           contextoMenu: contextoMenu,
           key: const ValueKey('boton_desarchivar_ficha'),

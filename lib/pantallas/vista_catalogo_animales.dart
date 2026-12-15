@@ -39,7 +39,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   /// de `personal_autorizado`: animales activos cuya vacunacion o comportamiento
   /// aun se encuentra en estado `'pendiente'`.
   static bool esFichaPendientePersonalAutorizado(AnimalModelo animal) =>
-      animal.activo &&
+      animal.disponibleParaComunidad &&
       (animal.estadoVacunacion == 'pendiente' ||
           animal.estadoComportamiento == 'pendiente');
 
@@ -134,10 +134,19 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   /// Evita mostrar archivadas cuando se cambia a otro rol.
   bool get _consultandoArchivadas =>
       _puedeGestionarArchivadas && _mostrarArchivadas;
+  bool _puedeEliminarDesdeCatalogo(AnimalModelo animal) {
+    final perfil = widget.perfil;
+
+    return widget.animales == null &&
+        perfil?.activo == true &&
+        perfil?.rolActivo == RolUsuario.administrador &&
+        animal.permiteEliminacionLogica;
+  }
+
   bool _puedeDesarchivarDesdeCatalogo(AnimalModelo animal) {
     return _consultandoArchivadas &&
         widget.animales == null &&
-        !animal.activo &&
+        animal.permiteRestauracionOrdinaria &&
         !animal.esDemostracion;
   }
 
@@ -154,7 +163,6 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   List<AnimalModelo> get _animalesBase {
-    // Registros pendientes de revisión administrativa.
     if (widget.soloRegistrosPendientesRevision) {
       return _todosLosAnimales
           .where(
@@ -163,27 +171,34 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           .toList();
     }
 
-    // Fichas pendientes del personal autorizado.
     if (widget.soloFichasPendientesSalud) {
       return _todosLosAnimales
           .where(VistaCatalogoAnimales.esFichaPendientePersonalAutorizado)
           .toList();
     }
 
-    // Catálogo principal.
-    if (widget.habilitarGestionArchivadas) {
+    if (_estiloRevision || widget.soloPropios) {
+      return _todosLosAnimales;
+    }
+
+    if (_puedeGestionarArchivadas) {
       return _todosLosAnimales.where((animal) {
-        if (_consultandoArchivadas) {
-          return !animal.activo;
+        if (animal.esDemostracion) {
+          return false;
         }
 
-        return animal.activo;
+        if (_consultandoArchivadas) {
+          return animal.estaArchivada;
+        }
+
+        return animal.activo && !animal.estaRechazada;
       }).toList();
     }
 
-    // Conserva el comportamiento de las demás pantallas.
     if (widget.soloActivos) {
-      return _todosLosAnimales.where((animal) => animal.activo).toList();
+      return _todosLosAnimales
+          .where((animal) => animal.disponibleParaComunidad)
+          .toList();
     }
 
     return _todosLosAnimales;
@@ -303,7 +318,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
       // Verificar que la ficha continúa archivada.
       final sigueArchivada = _todosLosAnimales.any(
-        (a) => a.id == animal.id && !a.activo,
+        (a) => a.id == animal.id && a.permiteRestauracionOrdinaria,
       );
 
       if (!sigueArchivada) {
@@ -348,9 +363,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Future<void> _eliminarDesdeCatalogo(AnimalModelo animal) async {
-    if (!_puedeDesarchivarDesdeCatalogo(animal) ||
-        _gestionEnCurso ||
-        _cargando) {
+    if (!_puedeEliminarDesdeCatalogo(animal) || _gestionEnCurso || _cargando) {
       return;
     }
     final idUsuario = widget.perfil?.idUsuario;
@@ -362,7 +375,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         animal.nombre,
       );
       if (!mounted || motivo == null) return;
-      if (!_puedeDesarchivarDesdeCatalogo(animal) ||
+      if (!_puedeEliminarDesdeCatalogo(animal) ||
           widget.perfil?.idUsuario != idUsuario ||
           _cargando ||
           _error != null ||

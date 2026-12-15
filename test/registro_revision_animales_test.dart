@@ -549,7 +549,7 @@ void main() {
     },
   );
   testWidgets(
-    'Los tres roles leen Seguro y solo ven sus controles de revision',
+    'Los tres roles leen Seguro sin revision directa y conservan sus permisos especializados',
     (tester) async {
       proveedor.animales = [ficha('aprobada', 'favorable', 'favorable')];
       for (final rol in RolUsuario.values) {
@@ -580,10 +580,13 @@ void main() {
         } else {
           await abrirGestionFicha(tester);
         }
+        // La consulta de una ficha no permite la revision directa.
+        expect(find.text('Revisar registro básico'), findsNothing);
         expect(
-          find.text('Revisar registro básico'),
-          rol == RolUsuario.administrador ? findsOneWidget : findsNothing,
+          find.byKey(ValueKey('ver_revision_${proveedor.animales.first.id}')),
+          findsNothing,
         );
+        expect(proveedor.animales.first.revisionAdministrativa, 'aprobada');
         expect(
           find.byKey(const ValueKey('gestion_sanitaria')),
           rol == RolUsuario.personalAutorizado ? findsOneWidget : findsNothing,
@@ -786,6 +789,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Revisión de animales'), findsOneWidget);
+
+      // La seccion inicial contiene registros pendientes.
+      expect(find.text('Luna'), findsNothing);
+
+      final aprobadas = find.byKey(
+        const ValueKey('revision_seccion_aprobadas'),
+      );
+
+      await tester.ensureVisible(aprobadas);
+      await tester.tap(aprobadas);
+      await tester.pumpAndSettle();
+
       final luna = find.text('Luna');
       await tester.scrollUntilVisible(
         luna,
@@ -799,7 +814,7 @@ void main() {
     },
   );
   testWidgets(
-    'Inicio del administrador abre Registros pendientes sin mostrar aprobados y actualiza al volver de revisar',
+    'Inicio del administrador filtra pendientes, consulta sin modificar y actualiza ante cambios de estado',
     (tester) async {
       final registroAprobadoSeguro = AnimalModelo.desdeSupabase({
         'id_animal': 'aprobado-seguro',
@@ -889,7 +904,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 2. Cuando existe un registro basico pendiente de revision administrativa,
-      //    aparece unicamente ese registro y al aprobarlo y volver desaparece del listado.
+      //    aparece ese registro, consultar no lo modifica y una aprobacion confirmada lo retira del listado.
       proveedor.animales = [registroAprobadoSeguro, registroPendienteRevision];
 
       await tester.ensureVisible(tarjetaAdmin);
@@ -903,22 +918,52 @@ void main() {
       await tester.tap(find.text('Michi'));
       await tester.pumpAndSettle();
 
-      await abrirGestionFicha(tester);
-      final botonRevisar = find.text('Revisar registro básico');
-      await tester.ensureVisible(botonRevisar);
-      await tester.tap(botonRevisar);
-      await tester.pumpAndSettle();
+      expect(find.byType(PantallaFichaAnimal), findsOneWidget);
 
-      final botonGuardar = find.text('Guardar evaluación');
-      await tester.ensureVisible(botonGuardar);
-      await tester.tap(botonGuardar);
-      await tester.pumpAndSettle();
+      await abrirGestionFicha(tester);
+
+      // La consulta no inicia ni aprueba una revision.
+      expect(find.text('Revisar registro básico'), findsNothing);
+
+      expect(
+        proveedor.animales
+            .firstWhere((animal) => animal.id == 'pendiente-revision')
+            .revisionAdministrativa,
+        'pendiente',
+      );
+
+      await cerrarGestionFicha(tester);
 
       final botonVolver = find.byKey(
         const ValueKey('volver_catalogo_desde_ficha'),
       );
+
       await mostrarControlFicha(tester, botonVolver);
       await tester.tap(botonVolver);
+      await tester.pumpAndSettle();
+
+      // Consultar y volver conserva el registro pendiente.
+      expect(find.text('Registros pendientes'), findsOneWidget);
+      expect(find.text('Michi'), findsOneWidget);
+
+      // Simular una aprobacion confirmada por el servidor
+      // mediante el nuevo ciclo de revision.
+      final registroAhoraAprobado = AnimalModelo.desdeSupabase({
+        'id_animal': 'pendiente-revision',
+        'nombre': 'Michi',
+        'especie': 'Gato',
+        'sexo': 'Hembra',
+        'activo': true,
+        'revision_administrativa': 'aprobada',
+        'estado_vacunacion': 'pendiente',
+        'estado_comportamiento': 'pendiente',
+        'estado_general': 'pendiente',
+        'vacunaciones': <dynamic>[],
+      });
+
+      proveedor.animales = [registroAprobadoSeguro, registroAhoraAprobado];
+
+      ServicioAnimales.notificarCambio();
       await tester.pumpAndSettle();
 
       expect(find.text('Registros pendientes'), findsOneWidget);
