@@ -22,6 +22,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool habilitarGestionArchivadas;
   final bool actualizarEnBarra;
   final bool revisionCompleta;
+  final SeccionRevisionAnimal seccionInicialRevision;
   const VistaCatalogoAnimales({
     super.key,
     this.animales,
@@ -33,6 +34,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.habilitarGestionArchivadas = false,
     this.actualizarEnBarra = false,
     this.revisionCompleta = false,
+    this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
   });
 
   /// Criterio unico para el contador y el listado de "Fichas pendientes"
@@ -63,6 +65,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   @override
   void initState() {
     super.initState();
+    _seccionRevision = widget.seccionInicialRevision;
     _todosLosAnimales = widget.animales ?? const [];
     if (widget.animales == null) _cargar();
     ServicioAnimales.cambios.addListener(_cambioRemoto);
@@ -100,7 +103,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   String _filtroEspecie = 'Todos';
-  SeccionRevisionAnimal _seccionRevision = SeccionRevisionAnimal.pendientes;
+  late SeccionRevisionAnimal _seccionRevision;
   bool get _estiloRevision =>
       widget.revisionCompleta &&
       !widget.soloPropios &&
@@ -256,12 +259,13 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         oldWidget.habilitarGestionArchivadas !=
             widget.habilitarGestionArchivadas ||
         oldWidget.soloPropios != widget.soloPropios ||
-        oldWidget.revisionCompleta != widget.revisionCompleta;
+        oldWidget.revisionCompleta != widget.revisionCompleta ||
+        oldWidget.seccionInicialRevision != widget.seccionInicialRevision;
 
     if (cambioPerfil || cambioModo) {
       _consulta++;
       _mostrarArchivadas = false;
-      _seccionRevision = SeccionRevisionAnimal.pendientes;
+      _seccionRevision = widget.seccionInicialRevision;
       _todosLosAnimales = widget.animales ?? const [];
       _error = null;
       _cargando = false;
@@ -299,7 +303,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     setState(() {
       _terminoBusqueda = '';
       _filtroEspecie = 'Todos';
-      _seccionRevision = SeccionRevisionAnimal.pendientes;
+      _seccionRevision = widget.seccionInicialRevision;
     });
   }
 

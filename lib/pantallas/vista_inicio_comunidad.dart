@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../componentes/avistamientos_recientes.dart';
 import '../componentes/componentes_animales_patitas.dart';
+import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/incidencia_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
@@ -860,6 +861,23 @@ class _PanelInicioPersonalAutorizadoEstado
   List<DosisVacunaPendiente> get _dosisVacunasPendientes =>
       DosisVacunaPendiente.extraerDeAnimales(_animales);
 
+  Future<void> _abrirSeccionRevision(SeccionRevisionAnimal seccion) async {
+    if (!widget.perfil.activo) return;
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PantallaReportesAnimales(
+          perfil: widget.perfil,
+          seccionInicialRevision: seccion,
+        ),
+      ),
+    );
+
+    if (mounted) {
+      _cargarAnimales();
+    }
+  }
+
   Future<void> _abrirListadoRevision() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -940,7 +958,15 @@ class _PanelInicioPersonalAutorizadoEstado
         _construirBannerIlustrado(),
         const SizedBox(height: 16),
 
-        // 2. Cuatro tarjetas del diseno Figma de Personal Autorizado
+        _AccesosRevisionInicio(
+          perfil: widget.perfil,
+          animales: _consultaExitosa ? _animales : null,
+          cargando: _cargando,
+          alAbrirSeccion: _abrirSeccionRevision,
+        ),
+        const SizedBox(height: 16),
+
+        // Evaluaciones de salud y servicios del campus.
         _TarjetaResumenPersonalAutorizado(
           key: const ValueKey('tarjeta_pa_fichas_pendientes'),
           titulo: 'Fichas pendientes',
@@ -1244,7 +1270,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
   bool _cargandoIncidencias = false;
   int _idConsultaIncidencias = 0;
 
-  int? _fichasPendientes;
+  List<AnimalModelo>? _animalesRevision;
   int? _proximasVacunas;
   bool _cargandoAnimales = false;
   int _idConsultaAnimales = 0;
@@ -1309,18 +1335,14 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
       final lista = await ServicioAnimales.proveedor.listar();
       if (!mounted || consultaActual != _idConsultaAnimales) return;
       setState(() {
-        _fichasPendientes = lista
-            .where(
-              VistaCatalogoAnimales.esRegistroPendienteRevisionAdministrativa,
-            )
-            .length;
+        _animalesRevision = lista;
         _proximasVacunas = DosisVacunaPendiente.extraerDeAnimales(lista).length;
         _cargandoAnimales = false;
       });
     } catch (_) {
       if (!mounted || consultaActual != _idConsultaAnimales) return;
       setState(() {
-        _fichasPendientes = null;
+        _animalesRevision = null;
         _proximasVacunas = null;
         _cargandoAnimales = false;
       });
@@ -1348,12 +1370,13 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
     }
   }
 
-  Future<void> _abrirRevisionAnimales(BuildContext context) async {
+  Future<void> _abrirRevisionAnimales(SeccionRevisionAnimal seccion) async {
+    if (!widget.perfil.activo) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PantallaReportesAnimales(
           perfil: widget.perfil,
-          soloRegistrosPendientesRevision: true,
+          seccionInicialRevision: seccion,
         ),
       ),
     );
@@ -1624,18 +1647,11 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
             ),
           ),
           const SizedBox(height: 10),
-          _TarjetaResumenPersonalAutorizado(
-            key: const ValueKey('tarjeta_admin_fichas_pendientes'),
-            titulo: 'Fichas pendientes',
-            subtitulo: 'Datos iniciales por completar',
-            icono: Icons.assignment_turned_in_outlined,
-            colorFondoIcono: const Color(0xFFFBE29D),
-            colorIcono: const Color(0xFF4E2509),
-            contadorReal: _fichasPendientes,
+          _AccesosRevisionInicio(
+            perfil: widget.perfil,
+            animales: _animalesRevision,
             cargando: _cargandoAnimales,
-            habilitada: true,
-            permitirCrecimientoVertical: true,
-            alPresionar: () => _abrirRevisionAnimales(context),
+            alAbrirSeccion: _abrirRevisionAnimales,
           ),
           const SizedBox(height: 10),
           _TarjetaResumenPersonalAutorizado(
@@ -1793,6 +1809,130 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
 }
 
 /// Tarjeta horizontal reutilizada en los paneles de `personal_autorizado` y `administrador`.
+/// Accesos al ciclo de revision basados en el catalogo real.
+class _AccesosRevisionInicio extends StatelessWidget {
+  final PerfilUsuarioModelo perfil;
+  final List<AnimalModelo>? animales;
+  final bool cargando;
+  final ValueChanged<SeccionRevisionAnimal> alAbrirSeccion;
+
+  const _AccesosRevisionInicio({
+    required this.perfil,
+    required this.animales,
+    required this.cargando,
+    required this.alAbrirSeccion,
+  });
+
+  bool get _esAdministrador => perfil.rol == RolUsuario.administrador;
+
+  bool get _habilitado =>
+      perfil.activo &&
+      (_esAdministrador || perfil.rol == RolUsuario.personalAutorizado);
+
+  int? _contar(SeccionRevisionAnimal seccion) {
+    return animales?.where(seccion.contiene).length;
+  }
+
+  Widget _tarjeta({
+    required String clave,
+    required String titulo,
+    required String subtitulo,
+    required IconData icono,
+    required Color color,
+    required SeccionRevisionAnimal seccion,
+    int? contador,
+  }) {
+    return _TarjetaResumenPersonalAutorizado(
+      key: ValueKey(clave),
+      titulo: titulo,
+      subtitulo: subtitulo,
+      icono: icono,
+      colorFondoIcono: color,
+      colorIcono: const Color(0xFF4E2509),
+      contadorReal: contador,
+      cargando: cargando,
+      habilitada: _habilitado,
+      permitirCrecimientoVertical: true,
+      alPresionar: () => alAbrirSeccion(seccion),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_habilitado) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Revisión de fichas',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w900,
+            color: TemaPatitas.colorMarronOscuro,
+          ),
+        ),
+        const SizedBox(height: 10),
+        _tarjeta(
+          clave: _esAdministrador
+              ? 'tarjeta_admin_fichas_pendientes'
+              : 'tarjeta_pa_registros_pendientes',
+          titulo: 'Pendientes de revisión',
+          subtitulo: 'Nuevos registros por revisar',
+          icono: Icons.assignment_outlined,
+          color: const Color(0xFFFBE29D),
+          seccion: SeccionRevisionAnimal.pendientes,
+          contador: _contar(SeccionRevisionAnimal.pendientes),
+        ),
+        const SizedBox(height: 10),
+        _tarjeta(
+          clave: 'tarjeta_inicio_revisiones_en_curso',
+          titulo: 'Revisiones en curso',
+          subtitulo: 'Fichas que están siendo revisadas',
+          icono: Icons.fact_check_outlined,
+          color: const Color(0xFFBCE3F5),
+          seccion: SeccionRevisionAnimal.enRevision,
+          contador: _contar(SeccionRevisionAnimal.enRevision),
+        ),
+        if (_esAdministrador) ...[
+          const SizedBox(height: 10),
+          _tarjeta(
+            clave: 'tarjeta_inicio_pendientes_decision',
+            titulo: 'Pendientes de decisión',
+            subtitulo: 'Recomendaciones por resolver',
+            icono: Icons.gavel_rounded,
+            color: const Color(0xFFDAD0FD),
+            seccion: SeccionRevisionAnimal.pendientesDecision,
+            contador: _contar(SeccionRevisionAnimal.pendientesDecision),
+          ),
+        ],
+        const SizedBox(height: 10),
+        _tarjeta(
+          clave: 'tarjeta_inicio_fichas_devueltas',
+          titulo: 'Devueltas para corrección',
+          subtitulo: 'Fichas que requieren ajustes',
+          icono: Icons.assignment_return_outlined,
+          color: const Color(0xFFFAD0A2),
+          seccion: SeccionRevisionAnimal.devueltas,
+          contador: _contar(SeccionRevisionAnimal.devueltas),
+        ),
+        const SizedBox(height: 10),
+        _tarjeta(
+          clave: 'tarjeta_inicio_gestion_fichas',
+          titulo: 'Gestión de fichas',
+          subtitulo: 'Consultar todos los estados',
+          icono: Icons.folder_open_rounded,
+          color: const Color(0xFFCBEBCB),
+          seccion: SeccionRevisionAnimal.pendientes,
+          contador: animales?.where((animal) => !animal.esDemostracion).length,
+        ),
+      ],
+    );
+  }
+}
+
 class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
   final String titulo;
   final String subtitulo;

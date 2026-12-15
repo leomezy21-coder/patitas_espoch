@@ -892,9 +892,14 @@ void main() {
       await tester.tap(tarjetaAdmin);
       await tester.pumpAndSettle();
 
-      expect(find.text('Registros pendientes'), findsOneWidget);
       expect(
-        find.text('No hay registros pendientes de revisión'),
+        find.byKey(const ValueKey('revision_seccion_pendientes')),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == 'EstadoVacioRevision',
+        ),
         findsOneWidget,
       );
       expect(find.text('Prueba de registro'), findsNothing);
@@ -911,11 +916,22 @@ void main() {
       await tester.tap(tarjetaAdmin);
       await tester.pumpAndSettle();
 
-      expect(find.text('Registros pendientes'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('revision_seccion_pendientes')),
+        findsOneWidget,
+      );
       expect(find.text('Prueba de registro'), findsNothing);
       expect(find.text('Michi'), findsOneWidget);
 
-      await tester.tap(find.text('Michi'));
+      final consultarFicha = find.descendant(
+        of: find.byKey(const ValueKey('tarjeta_revision_pendiente-revision')),
+        matching: find.text('Ver ficha'),
+      );
+
+      expect(consultarFicha, findsOneWidget);
+      await tester.ensureVisible(consultarFicha);
+      await tester.pumpAndSettle();
+      await tester.tap(consultarFicha);
       await tester.pumpAndSettle();
 
       expect(find.byType(PantallaFichaAnimal), findsOneWidget);
@@ -943,7 +959,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Consultar y volver conserva el registro pendiente.
-      expect(find.text('Registros pendientes'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('revision_seccion_pendientes')),
+        findsOneWidget,
+      );
       expect(find.text('Michi'), findsOneWidget);
 
       // Simular una aprobacion confirmada por el servidor
@@ -966,10 +985,15 @@ void main() {
       ServicioAnimales.notificarCambio();
       await tester.pumpAndSettle();
 
-      expect(find.text('Registros pendientes'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('revision_seccion_pendientes')),
+        findsOneWidget,
+      );
       expect(find.text('Michi'), findsNothing);
       expect(
-        find.text('No hay registros pendientes de revisión'),
+        find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == 'EstadoVacioRevision',
+        ),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

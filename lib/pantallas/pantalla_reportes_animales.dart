@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../modelos/perfil_usuario_modelo.dart';
+import '../componentes/componentes_revision_animal.dart';
 import '../tema/tema_patitas.dart';
 import 'vista_catalogo_animales.dart';
 
@@ -17,6 +18,7 @@ class PantallaReportesAnimales extends StatefulWidget {
   final bool soloPropios;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
+  final SeccionRevisionAnimal seccionInicialRevision;
 
   const PantallaReportesAnimales({
     super.key,
@@ -24,6 +26,7 @@ class PantallaReportesAnimales extends StatefulWidget {
     this.soloPropios = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
+    this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
   });
 
   @override
@@ -108,6 +111,7 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
               widget.soloRegistrosPendientesRevision,
           actualizarEnBarra: actualizarEnBarra,
           revisionCompleta: revision,
+          seccionInicialRevision: widget.seccionInicialRevision,
         ),
       ),
     );
