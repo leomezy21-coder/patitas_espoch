@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 import '../modelos/animal_modelo.dart';
 import 'componentes_gestion_animal.dart';
 
+/// Fichas asignadas al usuario que requieren su intervencion.
+bool esRevisionAsignadaPendiente(AnimalModelo animal, String idUsuario) {
+  return idUsuario.trim().isNotEmpty &&
+      !animal.esDemostracion &&
+      animal.activo &&
+      animal.revisionAsignadaAlUsuario(idUsuario) &&
+      (animal.estaPendiente || animal.estaEnRevision || animal.estaDevuelta);
+}
+
 /// Secciones de la gestion administrativa de fichas.
 enum SeccionRevisionAnimal {
   pendientes(

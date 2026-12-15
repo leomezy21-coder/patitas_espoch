@@ -22,6 +22,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool habilitarGestionArchivadas;
   final bool actualizarEnBarra;
   final bool revisionCompleta;
+  final bool soloMisRevisiones;
   final SeccionRevisionAnimal seccionInicialRevision;
   const VistaCatalogoAnimales({
     super.key,
@@ -34,6 +35,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.habilitarGestionArchivadas = false,
     this.actualizarEnBarra = false,
     this.revisionCompleta = false,
+    this.soloMisRevisiones = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
   });
 
@@ -183,6 +185,18 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   List<AnimalModelo> get _animalesBase {
+    if (widget.soloMisRevisiones) {
+      if (!_estiloRevision) {
+        return const <AnimalModelo>[];
+      }
+
+      final idUsuario = widget.perfil!.idUsuario;
+
+      return _todosLosAnimales
+          .where((animal) => esRevisionAsignadaPendiente(animal, idUsuario))
+          .toList();
+    }
+
     if (widget.soloRegistrosPendientesRevision) {
       return _todosLosAnimales
           .where(
@@ -241,7 +255,9 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             if (_estiloRevision) animal.identificador,
           ].any((valor) => _normalizarTexto(valor).contains(termino));
       final coincideRevision =
-          !_estiloRevision || _seccionRevision.contiene(animal);
+          !_estiloRevision ||
+          widget.soloMisRevisiones ||
+          _seccionRevision.contiene(animal);
       return coincideEspecie && coincideTexto && coincideRevision;
     }).toList();
   }
@@ -260,7 +276,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             widget.habilitarGestionArchivadas ||
         oldWidget.soloPropios != widget.soloPropios ||
         oldWidget.revisionCompleta != widget.revisionCompleta ||
-        oldWidget.seccionInicialRevision != widget.seccionInicialRevision;
+        oldWidget.seccionInicialRevision != widget.seccionInicialRevision ||
+        oldWidget.soloMisRevisiones != widget.soloMisRevisiones;
 
     if (cambioPerfil || cambioModo) {
       _consulta++;
@@ -781,8 +798,10 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
       key: const ValueKey('revision_animales_resumen'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Gestión de fichas',
+        Text(
+          widget.soloMisRevisiones
+              ? 'Mis revisiones asignadas'
+              : 'Gestión de fichas',
           style: TextStyle(
             color: TemaPatitas.colorMarronOscuro,
             fontSize: 22,
@@ -828,22 +847,25 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           ),
         ),
         const SizedBox(height: 10),
-        SelectorSeccionesRevision(
-          animales: base,
-          seleccionada: _seccionRevision,
-          alSeleccionar: (seccion) {
-            if (_gestionEnCurso) return;
+        if (!widget.soloMisRevisiones)
+          SelectorSeccionesRevision(
+            animales: base,
+            seleccionada: _seccionRevision,
+            alSeleccionar: (seccion) {
+              if (_gestionEnCurso) return;
 
-            FocusManager.instance.primaryFocus?.unfocus();
+              FocusManager.instance.primaryFocus?.unfocus();
 
-            setState(() {
-              _seccionRevision = seccion;
-            });
-          },
-        ),
+              setState(() {
+                _seccionRevision = seccion;
+              });
+            },
+          ),
         const SizedBox(height: 8),
         Text(
-          _seccionRevision.etiqueta,
+          widget.soloMisRevisiones
+              ? 'Fichas que requieren mi intervención'
+              : _seccionRevision.etiqueta,
           style: TextStyle(
             color: _seccionRevision.color,
             fontSize: 17,
@@ -1524,6 +1546,19 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Widget _construirEstadoVacio() {
+    if (widget.soloMisRevisiones &&
+        _terminoBusqueda.trim().isEmpty &&
+        _filtroEspecie == 'Todos') {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            'No tienes revisiones asignadas pendientes.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     if (_estiloRevision &&
         _terminoBusqueda.trim().isEmpty &&
         _filtroEspecie == 'Todos') {

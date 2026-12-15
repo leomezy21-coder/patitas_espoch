@@ -16,6 +16,7 @@ import 'vista_catalogo_animales.dart';
 class PantallaReportesAnimales extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final bool soloPropios;
+  final bool soloMisRevisiones;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
   final SeccionRevisionAnimal seccionInicialRevision;
@@ -24,6 +25,7 @@ class PantallaReportesAnimales extends StatefulWidget {
     super.key,
     required this.perfil,
     this.soloPropios = false,
+    this.soloMisRevisiones = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
@@ -39,7 +41,9 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
 
   @override
   Widget build(BuildContext context) {
-    final titulo = widget.soloPropios
+    final titulo = widget.soloMisRevisiones
+        ? 'Mis revisiones asignadas'
+        : widget.soloPropios
         ? 'Mis animales registrados'
         : widget.soloFichasPendientesSalud
         ? 'Fichas pendientes'
@@ -106,6 +110,7 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
           key: actualizarEnBarra ? _catalogo : null,
           perfil: widget.perfil,
           soloPropios: widget.soloPropios,
+          soloMisRevisiones: widget.soloMisRevisiones,
           soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
           soloRegistrosPendientesRevision:
               widget.soloRegistrosPendientesRevision,

@@ -216,6 +216,14 @@ class _CentroNotificacionesPatitasEstado
     if (titulo.contains('vacun') || titulo.contains('sanitari')) {
       return (Icons.health_and_safety_outlined, _azul, const Color(0xFFE4F2FC));
     }
+    if (referencia('id_animal')) {
+      return (
+        Icons.assignment_outlined,
+        const Color(0xFF6B348E),
+        const Color(0xFFF2E7FA),
+      );
+    }
+
     if (titulo.contains('nombramiento') ||
         titulo.contains('administrativ') ||
         titulo.contains('gobernanza')) {

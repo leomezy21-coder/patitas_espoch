@@ -767,7 +767,7 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
         var consulta = _cliente
             .from('notificaciones')
             .select(
-              'id_notificacion,id_usuario,id_incidencia,id_avistamiento,titulo,mensaje,leida,estado_envio,fecha_envio,eliminada_en',
+              'id_notificacion,id_usuario,id_incidencia,id_avistamiento,id_animal,titulo,mensaje,leida,estado_envio,fecha_envio,eliminada_en',
             )
             .eq('id_usuario', idUsuario)
             .isFilter('eliminada_en', null);

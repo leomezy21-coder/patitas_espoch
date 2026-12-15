@@ -1823,11 +1823,11 @@ class _AccesosRevisionInicio extends StatelessWidget {
     required this.alAbrirSeccion,
   });
 
-  bool get _esAdministrador => perfil.rol == RolUsuario.administrador;
+  bool get _esAdministrador => perfil.rolActivo == RolUsuario.administrador;
 
   bool get _habilitado =>
       perfil.activo &&
-      (_esAdministrador || perfil.rol == RolUsuario.personalAutorizado);
+      (_esAdministrador || perfil.rolActivo == RolUsuario.personalAutorizado);
 
   int? _contar(SeccionRevisionAnimal seccion) {
     return animales?.where(seccion.contiene).length;
@@ -1895,6 +1895,35 @@ class _AccesosRevisionInicio extends StatelessWidget {
           color: const Color(0xFFBCE3F5),
           seccion: SeccionRevisionAnimal.enRevision,
           contador: _contar(SeccionRevisionAnimal.enRevision),
+        ),
+        const SizedBox(height: 10),
+        _TarjetaResumenPersonalAutorizado(
+          key: const ValueKey('tarjeta_inicio_mis_revisiones'),
+          titulo: 'Mis revisiones asignadas',
+          subtitulo: 'Fichas bajo mi responsabilidad',
+          icono: Icons.assignment_ind_outlined,
+          colorFondoIcono: const Color(0xFFDCEBFC),
+          colorIcono: const Color(0xFF285E8D),
+          contadorReal: animales
+              ?.where(
+                (animal) =>
+                    esRevisionAsignadaPendiente(animal, perfil.idUsuario),
+              )
+              .length,
+          cargando: cargando,
+          habilitada: _habilitado,
+          permitirCrecimientoVertical: true,
+          alPresionar: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => PantallaReportesAnimales(
+                  perfil: perfil,
+                  soloMisRevisiones: true,
+                  seccionInicialRevision: SeccionRevisionAnimal.enRevision,
+                ),
+              ),
+            );
+          },
         ),
         if (_esAdministrador) ...[
           const SizedBox(height: 10),
