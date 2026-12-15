@@ -113,9 +113,14 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           widget.perfil?.rolActivo == RolUsuario.personalAutorizado);
   String _terminoBusqueda = '';
   bool _mostrarArchivadas = false;
+  String? _idArchivando;
   String? _idDesarchivando;
+
   String? _idEliminando;
-  bool get _gestionEnCurso => _idDesarchivando != null || _idEliminando != null;
+  bool get _gestionEnCurso =>
+      _idArchivando != null ||
+      _idDesarchivando != null ||
+      _idEliminando != null;
   bool get _estiloPersonal =>
       widget.soloPropios &&
       !widget.soloRegistrosPendientesRevision &&
@@ -134,18 +139,30 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   /// Evita mostrar archivadas cuando se cambia a otro rol.
   bool get _consultandoArchivadas =>
       _puedeGestionarArchivadas && _mostrarArchivadas;
-  bool _puedeEliminarDesdeCatalogo(AnimalModelo animal) {
-    final perfil = widget.perfil;
+  bool get _esAdministradorCatalogo =>
+      widget.perfil?.activo == true &&
+      widget.perfil?.rolActivo == RolUsuario.administrador;
 
-    return widget.animales == null &&
-        perfil?.activo == true &&
-        perfil?.rolActivo == RolUsuario.administrador &&
+  bool get _gestionAdministrativaCatalogo =>
+      widget.animales == null &&
+      _esAdministradorCatalogo &&
+      (_estiloRevision || _puedeGestionarArchivadas);
+
+  bool _puedeArchivarDesdeCatalogo(AnimalModelo animal) {
+    return _gestionAdministrativaCatalogo &&
+        _estiloRevision &&
+        animal.permiteArchivadoOrdinario;
+  }
+
+  bool _puedeEliminarDesdeCatalogo(AnimalModelo animal) {
+    return _gestionAdministrativaCatalogo &&
+        (_estiloRevision || _consultandoArchivadas) &&
         animal.permiteEliminacionLogica;
   }
 
   bool _puedeDesarchivarDesdeCatalogo(AnimalModelo animal) {
-    return _consultandoArchivadas &&
-        widget.animales == null &&
+    return _gestionAdministrativaCatalogo &&
+        (_estiloRevision || _consultandoArchivadas) &&
         animal.permiteRestauracionOrdinaria &&
         !animal.esDemostracion;
   }
@@ -286,6 +303,94 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     });
   }
 
+  Future<void> _archivarDesdeCatalogo(AnimalModelo animal) async {
+    if (!_puedeArchivarDesdeCatalogo(animal) ||
+        _gestionEnCurso ||
+        _cargando ||
+        _error != null) {
+      return;
+    }
+
+    final idUsuario = widget.perfil?.idUsuario;
+
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    setState(() => _idArchivando = animal.id);
+
+    try {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        builder: (contextoDialogo) => AlertDialog(
+          title: const Text('Archivar ficha'),
+          content: Text(
+            '¿Deseas archivar la ficha de ${animal.nombre}?\n\n'
+            'Dejará de estar disponible para la comunidad. '
+            'Su información e historial se conservarán y '
+            'podrá restaurarse posteriormente.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(contextoDialogo).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(contextoDialogo).pop(true),
+              icon: const Icon(Icons.archive_outlined),
+              label: const Text('Archivar ficha'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || confirmar != true) return;
+
+      if (widget.perfil?.idUsuario != idUsuario ||
+          !_puedeArchivarDesdeCatalogo(animal) ||
+          _cargando ||
+          _error != null ||
+          !_todosLosAnimales.any(
+            (a) =>
+                a.id == animal.id &&
+                a.permiteArchivadoOrdinario &&
+                a.versionFicha == animal.versionFicha &&
+                a.revisionAdministrativa == animal.revisionAdministrativa,
+          )) {
+        return;
+      }
+
+      await ServicioAnimales.proveedor.archivar(animal.id);
+
+      ServicioAnimales.notificarCambio();
+
+      if (!mounted ||
+          widget.perfil?.idUsuario != idUsuario ||
+          !_gestionAdministrativaCatalogo) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ficha archivada correctamente.')),
+      );
+    } catch (error) {
+      if (!mounted ||
+          widget.perfil?.idUsuario != idUsuario ||
+          !_gestionAdministrativaCatalogo) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ServicioAnimales.mensajeError(error)),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _idArchivando = null);
+      }
+    }
+  }
+
   Future<void> _desarchivarDesdeCatalogo(AnimalModelo animal) async {
     if (!_puedeDesarchivarDesdeCatalogo(animal) ||
         _gestionEnCurso ||
@@ -312,7 +417,9 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
       // Comprobar nuevamente los permisos.
       if (!_puedeDesarchivarDesdeCatalogo(animal) ||
-          widget.perfil?.idUsuario != idUsuario) {
+          widget.perfil?.idUsuario != idUsuario ||
+          _cargando ||
+          _error != null) {
         return;
       }
 
@@ -333,7 +440,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
       if (!mounted) return;
 
-      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) {
+      if (widget.perfil?.idUsuario != idUsuario ||
+          !_gestionAdministrativaCatalogo) {
         return;
       }
 
@@ -346,7 +454,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     } catch (error) {
       if (!mounted) return;
 
-      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) {
+      if (widget.perfil?.idUsuario != idUsuario ||
+          !_gestionAdministrativaCatalogo) {
         return;
       }
 
@@ -380,7 +489,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           _cargando ||
           _error != null ||
           !_todosLosAnimales.any(
-            (a) => a.id == animal.id && !a.activo && !a.esDemostracion,
+            (a) => a.id == animal.id && a.permiteEliminacionLogica,
           )) {
         return;
       }
@@ -395,7 +504,8 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             .where((a) => a.id != animal.id)
             .toList();
       });
-      if (widget.perfil?.idUsuario != idUsuario || !_puedeGestionarArchivadas) {
+      if (widget.perfil?.idUsuario != idUsuario ||
+          !_gestionAdministrativaCatalogo) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -404,7 +514,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     } catch (error) {
       if (!mounted ||
           widget.perfil?.idUsuario != idUsuario ||
-          !_puedeGestionarArchivadas) {
+          !_gestionAdministrativaCatalogo) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1170,6 +1280,36 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
               animal: animal,
               perfil: widget.perfil!,
             ),
+          if (_puedeArchivarDesdeCatalogo(animal))
+            OutlinedButton.icon(
+              key: ValueKey('archivar_revision_${animal.id}'),
+              onPressed: _gestionEnCurso || _cargando
+                  ? null
+                  : () => _archivarDesdeCatalogo(animal),
+              icon: const Icon(Icons.archive_outlined),
+              label: const Text('Archivar ficha'),
+            ),
+          if (_puedeDesarchivarDesdeCatalogo(animal))
+            OutlinedButton.icon(
+              key: ValueKey('restaurar_revision_${animal.id}'),
+              onPressed: _gestionEnCurso || _cargando
+                  ? null
+                  : () => _desarchivarDesdeCatalogo(animal),
+              icon: const Icon(Icons.unarchive_outlined),
+              label: const Text('Restaurar ficha'),
+            ),
+          if (_puedeEliminarDesdeCatalogo(animal))
+            OutlinedButton.icon(
+              key: ValueKey('eliminar_revision_${animal.id}'),
+              onPressed: _gestionEnCurso || _cargando
+                  ? null
+                  : () => _eliminarDesdeCatalogo(animal),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Eliminar ficha'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red.shade700,
+              ),
+            ),
         ],
         alConsultar: _gestionEnCurso ? null : () => _abrirFicha(animal),
       );
@@ -1370,10 +1510,10 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
               ),
             ),
           ),
-          if (_puedeDesarchivarDesdeCatalogo(animal)) ...[
+          if (_puedeDesarchivarDesdeCatalogo(animal))
             _construirAccionDesarchivar(animal),
+          if (_puedeEliminarDesdeCatalogo(animal))
             _construirAccionEliminar(animal),
-          ],
         ],
       ),
     );
