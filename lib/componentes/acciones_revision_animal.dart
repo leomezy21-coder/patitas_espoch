@@ -1,3 +1,6 @@
+import '../pantallas/pantalla_sustituir_fotografia_animal.dart';
+import '../servicios/servicio_fotografias_animales.dart';
+
 import 'package:flutter/material.dart';
 
 import '../modelos/animal_modelo.dart';
@@ -91,6 +94,13 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
       _esAdministrador &&
       !_animal.esDemostracion &&
       _animal.permiteDecisionAdministrativa;
+
+  bool get _puedeCambiarFotografia =>
+      _esPersonal &&
+      ServicioFotografiasAnimales.permiteSustitucion(
+        _animal,
+        widget.perfil.idUsuario,
+      );
 
   bool get _puedeReabrir =>
       _esAdministrador && !_animal.esDemostracion && _animal.permiteReapertura;
@@ -335,6 +345,26 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
           _procesando = false;
         });
       }
+    }
+  }
+
+  Future<void> _cambiarFotografia() async {
+    if (_ocupado || !_puedeCambiarFotografia) return;
+
+    final actualizado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaSustituirFotografiaAnimal(
+          animal: _animal,
+          idUsuario: widget.perfil.idUsuario,
+          urlFotografiaActual: _animal.urlFotografia,
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (actualizado == true) {
+      widget.alActualizar?.call();
     }
   }
 
@@ -586,6 +616,14 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF594434),
             ),
+          ),
+
+        if (_puedeCambiarFotografia && !widget.mostrarAccesoRevision)
+          OutlinedButton.icon(
+            key: ValueKey('cambiar_fotografia_${_animal.id}'),
+            onPressed: _ocupado ? null : _cambiarFotografia,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Cambiar fotografía'),
           ),
 
         if (_puedeReabrir)
