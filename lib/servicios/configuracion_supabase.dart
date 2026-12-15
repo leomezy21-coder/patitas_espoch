@@ -1,10 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Gestiona la configuracion local del cliente de Supabase.
-/// Lee SUPABASE_URL y SUPABASE_ANON_KEY mediante String.fromEnvironment
-/// (compatible con --dart-define y --dart-define-from-file).
-/// Nunca debe recibir claves secretas ni service_role, y nunca imprime los valores leidos.
+import 'configuracion_entorno.dart';
+
+/// Gestiona la configuracion del cliente de Supabase.
 class ConfiguracionSupabase {
   static const String urlSupabase = String.fromEnvironment(
     'SUPABASE_URL',
@@ -16,35 +15,45 @@ class ConfiguracionSupabase {
     defaultValue: '',
   );
 
-  /// URL publica oficial de la pagina web de restablecimiento de contrasena
-  /// alojada en Firebase Hosting (proyecto `patitas-espoch`).
-  static const String urlRecuperacionWeb = String.fromEnvironment(
+  static const String _urlRecuperacionConfigurada = String.fromEnvironment(
     'SUPABASE_URL_RECUPERACION_WEB',
-    defaultValue: 'https://patitas-espoch.web.app/',
+    defaultValue: '',
   );
 
-  /// Indica si se proporcionaron valores no vacios para la URL y la clave publica.
+  static String get urlRecuperacionWeb {
+    if (_urlRecuperacionConfigurada.trim().isNotEmpty) {
+      return _urlRecuperacionConfigurada.trim();
+    }
+
+    if (ConfiguracionEntorno.esLocal) {
+      return 'http://localhost:8080/';
+    }
+
+    return 'https://patitas-espoch.web.app/';
+  }
+
   static bool get estaConfigurado =>
       urlSupabase.trim().isNotEmpty && claveAnonimaSupabase.trim().isNotEmpty;
 
-  /// Indica si el SDK local de Supabase fue inicializado en la ejecucion actual.
-  /// Nota: La inicializacion local del SDK no implica que ya se haya comprobado
-  /// la conexion de red contra el servidor remoto.
   static bool estaInicializado = false;
 
-  /// Inicializa el cliente de Supabase si existen los parametros de configuracion.
-  /// La restauracion local de sesion es gestionada por el almacenamiento persistente
-  /// predeterminado de supabase_flutter (SharedPreferencesLocalStorage).
   static Future<void> inicializar() async {
+    ConfiguracionEntorno.validar();
+
     if (!estaConfigurado) {
-      if (kDebugMode) {
-        debugPrint(
-          'Aviso: Configuracion local de Supabase pendiente (SUPABASE_URL / SUPABASE_ANON_KEY vacios).',
-        );
+      if (ConfiguracionEntorno.esLocal) {
+        throw StateError('Falta configurar Supabase local.');
       }
+
+      if (kDebugMode) {
+        debugPrint('Configuracion de Supabase pendiente.');
+      }
+
       estaInicializado = false;
       return;
     }
+
+    ConfiguracionEntorno.validarUrlSupabase(urlSupabase);
 
     try {
       await Supabase.initialize(
@@ -54,14 +63,24 @@ class ConfiguracionSupabase {
           authFlowType: AuthFlowType.pkce,
         ),
       );
+
       estaInicializado = true;
+
       if (kDebugMode) {
-        debugPrint('Cliente local de Supabase inicializado.');
+        debugPrint(
+          'Supabase inicializado: '
+          '${ConfiguracionEntorno.nombreEntorno}',
+        );
       }
     } catch (_) {
       estaInicializado = false;
+
+      if (ConfiguracionEntorno.esLocal) {
+        rethrow;
+      }
+
       if (kDebugMode) {
-        debugPrint('No se pudo inicializar el cliente local de Supabase.');
+        debugPrint('No se pudo inicializar Supabase.');
       }
     }
   }

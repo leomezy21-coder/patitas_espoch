@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../modelos/perfil_usuario_modelo.dart';
+import 'configuracion_entorno.dart';
 import 'configuracion_supabase.dart';
 import 'servicio_incidencias.dart';
 
@@ -14,6 +15,8 @@ import 'servicio_incidencias.dart';
 /// Nunca navega ni imprime identificadores de dispositivo completos.
 @pragma('vm:entry-point')
 Future<void> manejarMensajeFondoFcm(RemoteMessage mensaje) async {
+  if (!ConfiguracionEntorno.habilitarFcm) return;
+
   ServicioNotificaciones.procesarMensajeEnSegundoPlano(
     AvisoPushIncidencia.desdeRemoteMessage(mensaje),
   );
@@ -313,6 +316,8 @@ class ServicioNotificaciones {
   }
 
   static bool get _mensajeriaDisponible {
+    if (!ConfiguracionEntorno.habilitarFcm) return false;
+
     if (_mensajeria is! ProveedorMensajeriaFcmFirebase) {
       return true;
     }
@@ -398,6 +403,8 @@ class ServicioNotificaciones {
 
   /// Registra de forma segura un evento recibido en segundo plano sin navegar.
   static void procesarMensajeEnSegundoPlano(AvisoPushIncidencia aviso) {
+    if (!ConfiguracionEntorno.habilitarFcm) return;
+
     eventosSegundoPlano.value++;
     ServicioIncidencias.notificarCambio();
   }
@@ -447,6 +454,10 @@ class ServicioNotificaciones {
   }
 
   static Future<bool> _sincronizarFidActualConServidor() {
+    if (!ConfiguracionEntorno.habilitarFcm) {
+      return Future<bool>.value(false);
+    }
+
     final perfil = _perfilVinculado;
     final fid = _ultimoFidRecibido?.trim();
     if (perfil == null ||
@@ -505,6 +516,8 @@ class ServicioNotificaciones {
   /// Desvincula el dispositivo en Supabase y anula el registro en FCM antes de
   /// cerrar la sesión institucional. Tolera errores de red o de Firebase.
   static Future<void> desvincularDispositivoAlCerrarSesion() async {
+    if (!ConfiguracionEntorno.habilitarFcm) return;
+
     final fidActual = _ultimoFidSincronizado ?? _ultimoFidRecibido;
     _perfilVinculado = null;
     _ultimoFidSincronizado = null;
@@ -537,6 +550,8 @@ class ServicioNotificaciones {
     required String evento,
     String? estadoClave,
   }) async {
+    if (!ConfiguracionEntorno.habilitarFcm) return false;
+
     final idLimpio = idIncidencia.trim();
     final eventoLimpio = evento.trim().toLowerCase();
     if (idLimpio.isEmpty ||
@@ -818,6 +833,8 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
     required String fid,
     String tipoDispositivo = 'android',
   }) async {
+    if (!ConfiguracionEntorno.habilitarFcm) return false;
+
     final fidLimpio = fid.trim();
     if (!_tieneSesionActiva || fidLimpio.length < 8) return false;
     final respuesta = await _cliente.rpc(
@@ -836,6 +853,8 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
   @override
   Future<bool> desvincularDispositivoFcm({String? fid}) async {
     if (!_tieneSesionActiva) return false;
+    if (!ConfiguracionEntorno.habilitarFcm) return false;
+
     final fidLimpio = fid?.trim();
     final respuesta = await _cliente.rpc(
       'desvincular_dispositivo_fcm',
@@ -854,6 +873,8 @@ class _ProveedorNotificacionesSupabase extends ProveedorNotificaciones {
     required String evento,
   }) async {
     if (!_tieneSesionActiva) return false;
+    if (!ConfiguracionEntorno.habilitarFcm) return false;
+
     final respuesta = await _cliente.functions.invoke(
       'notificar-incidencia-fcm',
       body: <String, dynamic>{

@@ -14,6 +14,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'pantallas/pantalla_bienvenida.dart';
 import 'pantallas/pantalla_nueva_contrasena.dart';
 import 'pantallas/pantalla_principal_general.dart';
+import 'servicios/configuracion_entorno.dart';
 import 'servicios/configuracion_supabase.dart';
 import 'servicios/servicio_autenticacion.dart';
 import 'servicios/servicio_notificaciones.dart';
@@ -23,18 +24,20 @@ import 'tema/tema_patitas.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Inicializa Firebase para las notificaciones push.
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  FirebaseMessaging.onBackgroundMessage(manejarMensajeFondoFcm);
+  ConfiguracionEntorno.validar();
 
-  // Inicializa Supabase y mantiene la autenticacion,
-  // recuperacion de contrasena y gestion de sesiones.
   await ConfiguracionSupabase.inicializar();
 
-  // Inicializa los listeners de mensajeria sin registrar dispositivos anonimos.
-  await ServicioNotificaciones.inicializarListenersFcm();
+  if (ConfiguracionEntorno.habilitarFcm) {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
 
-  // Inicia la aplicacion Patitas ESPOCH.
+    FirebaseMessaging.onBackgroundMessage(manejarMensajeFondoFcm);
+
+    await ServicioNotificaciones.inicializarListenersFcm();
+  }
+
   runApp(const AplicacionPatitasEspoch());
 }
 //fin de notificaciones push
