@@ -28,6 +28,14 @@
     android:name="firebase_messaging_installation_id_enabled"
     android:value="true" />
 
+<meta-data
+    android:name="firebase_messaging_auto_init_enabled"
+    android:value="false" />
+
+<meta-data
+    android:name="firebase_analytics_collection_enabled"
+    android:value="false" />
+
 <!--fin de notificaciones push-->
         <activity
             android:name=".MainActivity"

@@ -41,6 +41,55 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+  (() => {
+    const dominiosLocales = new Set([
+      'localhost',
+      '127.0.0.1',
+      '[::1]'
+    ]);
+
+    const cargarFlutter = () => {
+      const script = document.createElement('script');
+      script.src = 'flutter_bootstrap.js';
+      script.async = true;
+      document.body.appendChild(script);
+    };
+
+    if (
+      dominiosLocales.has(window.location.hostname) &&
+      'serviceWorker' in navigator
+    ) {
+      navigator.serviceWorker.getRegistrations()
+        .then(async (registros) => {
+          for (const registro of registros) {
+            const trabajadores = [
+              registro.active,
+              registro.waiting,
+              registro.installing
+            ];
+
+            const esFirebase = trabajadores.some(
+              trabajador =>
+                trabajador &&
+                new URL(trabajador.scriptURL)
+                  .pathname.endsWith('/firebase-messaging-sw.js')
+            );
+
+            if (esFirebase) {
+              await registro.unregister();
+            }
+          }
+        })
+        .then(cargarFlutter)
+        .catch(() => {
+          document.body.textContent =
+            'No se pudo preparar el entorno local.';
+        });
+    } else {
+      cargarFlutter();
+    }
+  })();
+</script>
 </body>
 </html>

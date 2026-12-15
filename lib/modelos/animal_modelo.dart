@@ -1,3 +1,29 @@
+/// Estados administrativos del ciclo de revision de una ficha.
+enum EstadoRevisionFicha {
+  pendiente('pendiente', 'Pendiente'),
+  enRevision('en_revision', 'En revision'),
+  pendienteDecision('pendiente_decision', 'Pendiente de decision'),
+  devuelta('devuelta', 'Devuelta para correcciones'),
+  aprobada('aprobada', 'Aprobada'),
+  rechazada('rechazada', 'Rechazada'),
+  desconocido('', 'Estado desconocido');
+
+  final String valor;
+  final String etiqueta;
+
+  const EstadoRevisionFicha(this.valor, this.etiqueta);
+
+  static EstadoRevisionFicha desdeValor(String valor) {
+    for (final estado in values) {
+      if (estado.valor == valor.trim()) {
+        return estado;
+      }
+    }
+
+    return desconocido;
+  }
+}
+
 /// Modelo de datos representativo de un animal comunitario del campus matriz de la ESPOCH.
 /// Diseñado para almacenar la información de fichas digitales según los RF-03, RF-04, RF-05 y RF-06.
 class AnimalModelo {
@@ -17,6 +43,13 @@ class AnimalModelo {
   final String raza;
   final String sexo;
   final String revisionAdministrativa;
+
+  final int cicloRevision;
+  final int versionFicha;
+  final String? revisionAsignadaA;
+  final DateTime? revisionAsignadaEn;
+  final DateTime? revisionIniciadaEn;
+  final DateTime? revisionActualizadaEn;
   final String estadoVacunacion;
   final String estadoComportamiento;
   final String estadoGeneralServidor;
@@ -44,6 +77,12 @@ class AnimalModelo {
     this.raza = '',
     this.sexo = '',
     this.revisionAdministrativa = 'pendiente',
+    this.cicloRevision = 1,
+    this.versionFicha = 1,
+    this.revisionAsignadaA,
+    this.revisionAsignadaEn,
+    this.revisionIniciadaEn,
+    this.revisionActualizadaEn,
     this.estadoVacunacion = 'pendiente',
     this.estadoComportamiento = 'pendiente',
     this.estadoGeneralServidor = 'pendiente',
@@ -70,6 +109,59 @@ class AnimalModelo {
     return 'pendiente';
   }
 
+  EstadoRevisionFicha get estadoRevision =>
+      EstadoRevisionFicha.desdeValor(revisionAdministrativa);
+
+  bool get estaPendiente => estadoRevision == EstadoRevisionFicha.pendiente;
+
+  bool get estaEnRevision => estadoRevision == EstadoRevisionFicha.enRevision;
+
+  bool get estaPendienteDecision =>
+      estadoRevision == EstadoRevisionFicha.pendienteDecision;
+
+  bool get estaDevuelta => estadoRevision == EstadoRevisionFicha.devuelta;
+
+  bool get estaAprobada => estadoRevision == EstadoRevisionFicha.aprobada;
+
+  bool get estaRechazada => estadoRevision == EstadoRevisionFicha.rechazada;
+
+  bool get estaArchivada => !activo && !estaRechazada;
+
+  bool get tieneRevisionAsignada =>
+      revisionAsignadaA?.trim().isNotEmpty ?? false;
+
+  bool get disponibleParaComunidad => activo && estaAprobada && !esDemostracion;
+
+  bool get permiteEdicionDuranteRevision =>
+      activo &&
+      !esDemostracion &&
+      (estaPendiente || estaEnRevision || estaDevuelta);
+
+  bool get permiteEdicionBasica =>
+      activo &&
+      !esDemostracion &&
+      (permiteEdicionDuranteRevision || estaAprobada);
+
+  bool get permiteVerificacionFisica =>
+      activo &&
+      !esDemostracion &&
+      tieneRevisionAsignada &&
+      (estaEnRevision || estaDevuelta);
+
+  bool get permiteRecomendacion => permiteVerificacionFisica;
+
+  bool get permiteDecisionAdministrativa =>
+      activo && !esDemostracion && estaPendienteDecision;
+
+  bool get permiteReapertura => !activo && !esDemostracion && estaRechazada;
+
+  bool get permiteRestauracionOrdinaria => estaArchivada && !esDemostracion;
+
+  bool revisionAsignadaAlUsuario(String idUsuario) =>
+      idUsuario.trim().isNotEmpty && revisionAsignadaA == idUsuario;
+
+  String get etiquetaRevision => estadoRevision.etiqueta;
+
   String get comportamientoVisible =>
       !['favorable', 'desfavorable'].contains(estadoComportamiento) ||
           comportamiento.trim().isEmpty
@@ -83,6 +175,33 @@ class AnimalModelo {
   factory AnimalModelo.desdeSupabase(Map<String, dynamic> datos) {
     String texto(String clave) =>
         datos[clave] is String ? datos[clave] as String : '';
+    int enteroPositivo(String clave) {
+      final valor = datos[clave];
+
+      if (valor == null) return 1;
+
+      final numero = valor is int ? valor : int.tryParse(valor.toString());
+
+      if (numero == null || numero < 1) {
+        throw FormatException('Valor invalido para $clave');
+      }
+
+      return numero;
+    }
+
+    String? textoOpcional(String clave) {
+      final valor = texto(clave).trim();
+      return valor.isEmpty ? null : valor;
+    }
+
+    DateTime? fechaOpcional(String clave) {
+      final valor = textoOpcional(clave);
+
+      if (valor == null) return null;
+
+      return DateTime.tryParse(valor);
+    }
+
     final historial = (datos['vacunaciones'] as List? ?? const [])
         .map(
           (v) =>
@@ -114,6 +233,12 @@ class AnimalModelo {
       ultimoAvistamiento: texto('ultimo_avistamiento'),
       activo: datos['activo'] as bool,
       revisionAdministrativa: texto('revision_administrativa'),
+      cicloRevision: enteroPositivo('ciclo_revision'),
+      versionFicha: enteroPositivo('version_ficha'),
+      revisionAsignadaA: textoOpcional('revision_asignada_a'),
+      revisionAsignadaEn: fechaOpcional('revision_asignada_en'),
+      revisionIniciadaEn: fechaOpcional('revision_iniciada_en'),
+      revisionActualizadaEn: fechaOpcional('revision_actualizada_en'),
       estadoVacunacion: texto('estado_vacunacion'),
       estadoComportamiento: texto('estado_comportamiento'),
       estadoGeneralServidor: texto('estado_general'),
@@ -375,4 +500,3 @@ class DosisVacunaPendiente {
     return resultado;
   }
 }
-

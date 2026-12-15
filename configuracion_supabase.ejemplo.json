@@ -1,6 +1,7 @@
 {
+  "ENTORNO_APP": "produccion",
+  "HABILITAR_FCM": "true",
   "SUPABASE_URL": "",
   "SUPABASE_ANON_KEY": "",
   "SUPABASE_URL_RECUPERACION_WEB": "https://patitas-espoch.web.app/"
 }
-

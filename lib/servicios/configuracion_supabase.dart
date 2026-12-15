@@ -21,21 +21,51 @@ class ConfiguracionSupabase {
   );
 
   static String get urlRecuperacionWeb {
-    if (_urlRecuperacionConfigurada.trim().isNotEmpty) {
-      return _urlRecuperacionConfigurada.trim();
-    }
+    final configurada = _urlRecuperacionConfigurada.trim();
 
     if (ConfiguracionEntorno.esLocal) {
-      return 'http://localhost:8080/';
+      final url = configurada.isNotEmpty
+          ? configurada
+          : 'http://localhost:8080/';
+
+      final uri = Uri.tryParse(url);
+
+      if (uri == null ||
+          uri.scheme != 'http' ||
+          !const {'localhost', '127.0.0.1', '::1'}.contains(uri.host) ||
+          uri.port != 8080 ||
+          uri.userInfo.isNotEmpty) {
+        throw StateError(
+          'La recuperacion local requiere una URL local '
+          'en el puerto 8080.',
+        );
+      }
+
+      return url;
     }
 
-    return 'https://patitas-espoch.web.app/';
+    return configurada.isNotEmpty
+        ? configurada
+        : 'https://patitas-espoch.web.app/';
   }
 
   static bool get estaConfigurado =>
       urlSupabase.trim().isNotEmpty && claveAnonimaSupabase.trim().isNotEmpty;
 
   static bool estaInicializado = false;
+
+  static FlutterAuthClientOptions _opcionesAutenticacion() {
+    if (ConfiguracionEntorno.esLocal) {
+      return FlutterAuthClientOptions(
+        authFlowType: AuthFlowType.pkce,
+        localStorage: SharedPreferencesLocalStorage(
+          persistSessionKey: 'patitas_espoch_local_auth_v1',
+        ),
+      );
+    }
+
+    return const FlutterAuthClientOptions(authFlowType: AuthFlowType.pkce);
+  }
 
   static Future<void> inicializar() async {
     ConfiguracionEntorno.validar();
@@ -55,13 +85,20 @@ class ConfiguracionSupabase {
 
     ConfiguracionEntorno.validarUrlSupabase(urlSupabase);
 
+    // Validar la recuperacion antes de inicializar el cliente.
+    if (ConfiguracionEntorno.esLocal) {
+      final url = urlRecuperacionWeb;
+
+      if (kDebugMode) {
+        debugPrint('Recuperacion local: $url');
+      }
+    }
+
     try {
       await Supabase.initialize(
         url: urlSupabase.trim(),
         publishableKey: claveAnonimaSupabase.trim(),
-        authOptions: const FlutterAuthClientOptions(
-          authFlowType: AuthFlowType.pkce,
-        ),
+        authOptions: _opcionesAutenticacion(),
       );
 
       estaInicializado = true;
