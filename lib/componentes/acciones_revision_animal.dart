@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
+import 'dialogo_asignar_responsable_animal.dart';
 import '../pantallas/pantalla_decision_administrativa_animal.dart';
 import '../pantallas/pantalla_editar_ficha_animal.dart';
 import '../pantallas/pantalla_reapertura_animal.dart';
 import '../pantallas/pantalla_recomendacion_animal.dart';
+import '../pantallas/pantalla_trabajo_revision_animal.dart';
 import '../pantallas/pantalla_verificacion_fisica_animal.dart';
 import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_revision_animales.dart';
@@ -14,12 +16,14 @@ class AccionesRevisionAnimal extends StatefulWidget {
   final AnimalModelo animal;
   final PerfilUsuarioModelo perfil;
   final VoidCallback? alActualizar;
+  final bool mostrarAccesoRevision;
 
   const AccionesRevisionAnimal({
     super.key,
     required this.animal,
     required this.perfil,
     this.alActualizar,
+    this.mostrarAccesoRevision = true,
   });
 
   @override
@@ -90,6 +94,12 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
 
   bool get _puedeReabrir =>
       _esAdministrador && !_animal.esDemostracion && _animal.permiteReapertura;
+
+  bool get _puedeAsignarResponsable =>
+      _esAdministrador && !_animal.esDemostracion && _estadoGestionable;
+
+  bool get _puedeAbrirRevision =>
+      _esPersonal && !_animal.esDemostracion && _estadoGestionable;
 
   bool get _ocupado =>
       _procesando || ServicioRevisionAnimales.operacionEnCurso(_animal.id);
@@ -193,6 +203,140 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
   // ==================================================
   // TOMAR REVISION
   // ==================================================
+
+  Future<void> _abrirRevision() async {
+    if (!_puedeAbrirRevision || _ocupado) return;
+
+    final animalInicial = _animal;
+
+    setState(() {
+      _procesando = true;
+    });
+
+    try {
+      if (!animalInicial.tieneRevisionAsignada) {
+        await ServicioRevisionAnimales.tomarRevision(animalInicial);
+      }
+
+      if (!mounted) return;
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PantallaTrabajoRevisionAnimal(
+            animal: animalInicial,
+            perfil: widget.perfil,
+          ),
+        ),
+      );
+
+      if (!mounted) return;
+
+      widget.alActualizar?.call();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ServicioAnimales.mensajeError(error)),
+          backgroundColor: const Color(0xFF991B1B),
+        ),
+      );
+
+      widget.alActualizar?.call();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _procesando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _asignarResponsable() async {
+    if (!_puedeAsignarResponsable || _ocupado) return;
+
+    final resultado = await showDialog<ResultadoAsignacionResponsable>(
+      context: context,
+      builder: (_) => DialogoAsignarResponsableAnimal(
+        animal: _animal,
+        perfil: widget.perfil,
+      ),
+    );
+
+    if (!mounted ||
+        resultado == null ||
+        !_puedeAsignarResponsable ||
+        _ocupado) {
+      return;
+    }
+
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (contexto) => AlertDialog(
+        title: Text(
+          _animal.tieneRevisionAsignada
+              ? 'Confirmar reasignación'
+              : 'Confirmar asignación',
+        ),
+        content: Text(
+          'Animal: ${_animal.nombre}\n\n'
+          'Nuevo responsable: ${resultado.nombreResponsable}\n\n'
+          'Motivo: ${resultado.motivo}\n\n'
+          'La operación quedará registrada en el historial.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(contexto).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(contexto).pop(true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted ||
+        confirmado != true ||
+        !_puedeAsignarResponsable ||
+        _ocupado) {
+      return;
+    }
+
+    setState(() {
+      _procesando = true;
+    });
+
+    try {
+      await ServicioRevisionAnimales.asignarRevision(
+        animal: _animal,
+        idResponsable: resultado.idResponsable,
+        motivo: resultado.motivo,
+      );
+
+      if (!mounted) return;
+
+      _mostrarMensaje('Responsable asignado: ${resultado.nombreResponsable}.');
+
+      widget.alActualizar?.call();
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ServicioAnimales.mensajeError(error)),
+          backgroundColor: const Color(0xFF991B1B),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _procesando = false;
+        });
+      }
+    }
+  }
 
   Future<void> _reabrirFicha() async {
     if (!_puedeReabrir || _ocupado) return;
@@ -411,6 +555,39 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (widget.mostrarAccesoRevision && _puedeAbrirRevision)
+          FilledButton.icon(
+            key: ValueKey('ver_revision_${_animal.id}'),
+            onPressed: _abrirRevision,
+            icon: const Icon(Icons.assignment_outlined, size: 18),
+            label: Text(
+              !_animal.tieneRevisionAsignada
+                  ? 'Ver revisión'
+                  : _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario)
+                  ? 'Continuar revisión'
+                  : 'Ver revisión asignada',
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF14563C),
+              foregroundColor: Colors.white,
+            ),
+          ),
+
+        if (_puedeAsignarResponsable)
+          OutlinedButton.icon(
+            key: ValueKey('asignar_responsable_${_animal.id}'),
+            onPressed: _asignarResponsable,
+            icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+            label: Text(
+              _animal.tieneRevisionAsignada
+                  ? 'Reasignar responsable'
+                  : 'Asignar responsable',
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF594434),
+            ),
+          ),
+
         if (_puedeReabrir)
           FilledButton.icon(
             key: ValueKey('reabrir_ficha_${_animal.id}'),
