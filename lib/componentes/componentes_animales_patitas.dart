@@ -46,11 +46,16 @@ class FotografiaAnimalPatitas extends StatelessWidget {
                   fit: BoxFit.cover,
                   semanticLabel: 'Fotografía de ${animal.nombre}',
                   errorBuilder: (contexto, error, traza) =>
-                      const _FotografiaPendiente(),
-                  loadingBuilder: (contexto, imagen, avance) =>
-                      avance == null ? imagen : const _FotografiaPendiente(),
+                      const _FotografiaPendiente(texto: 'Foto no disponible'),
+                  loadingBuilder: (contexto, imagen, avance) => avance == null
+                      ? imagen
+                      : const _FotografiaPendiente(texto: 'Cargando foto'),
                 )
-              : const _FotografiaPendiente(),
+              : _FotografiaPendiente(
+                  texto: url == null || url.isEmpty
+                      ? 'Sin fotografía'
+                      : 'Foto no disponible',
+                ),
         ),
       ),
     );
@@ -58,7 +63,9 @@ class FotografiaAnimalPatitas extends StatelessWidget {
 }
 
 class _FotografiaPendiente extends StatelessWidget {
-  const _FotografiaPendiente();
+  final String texto;
+
+  const _FotografiaPendiente({required this.texto});
 
   @override
   Widget build(BuildContext context) {
@@ -78,10 +85,10 @@ class _FotografiaPendiente extends StatelessWidget {
                   color: ColoresAnimalesPatitas.verde,
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Sin fotografía',
+                Text(
+                  texto,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 11,
                     color: ColoresAnimalesPatitas.verde,
                   ),

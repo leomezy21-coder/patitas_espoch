@@ -1,22 +1,33 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../modelos/revision_animal_modelo.dart';
+import '../servicios/configuracion_entorno.dart';
+import '../servicios/guardado_correccion_animal.dart';
 import '../servicios/servicio_animales.dart';
+import '../servicios/servicio_fotografias_animales.dart';
 import '../servicios/servicio_revision_animales.dart';
 import '../tema/tema_patitas.dart';
 
 class PantallaEditarFichaAnimal extends StatefulWidget {
   final AnimalModelo animal;
   final PerfilUsuarioModelo perfil;
+  final bool correccionUnificada;
+  final String instrucciones;
 
   const PantallaEditarFichaAnimal({
     super.key,
     required this.animal,
     required this.perfil,
+    this.correccionUnificada = false,
+    this.instrucciones = '',
   });
 
   @override
@@ -39,6 +50,18 @@ class _PantallaEditarFichaAnimalEstado
   late String _sexo;
 
   bool _guardando = false;
+  bool _seleccionando = false;
+  Uint8List? _fotoNueva;
+  GuardadoCorreccionAnimal? _guardadoCorreccion;
+  String? _errorCorreccion;
+
+  bool get _bloqueado => _guardando || _guardadoCorreccion != null;
+  bool get _puedeCambiarFoto =>
+      widget.correccionUnificada &&
+      ServicioFotografiasAnimales.permiteSustitucion(
+        _animal,
+        widget.perfil.idUsuario,
+      );
 
   static const _cafe = Color(0xFF594434);
   static const _borde = Color(0xFFEBD2B0);
@@ -59,6 +82,8 @@ class _PantallaEditarFichaAnimalEstado
       (_esAdministrador || _esPersonal) &&
       !_animal.esDemostracion &&
       _animal.permiteEdicionBasica &&
+      (!widget.correccionUnificada ||
+          _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario)) &&
       (!_animal.tieneRevisionAsignada ||
           _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario) ||
           _esAdministrador);
@@ -125,7 +150,7 @@ class _PantallaEditarFichaAnimalEstado
   }) {
     return TextFormField(
       controller: controlador,
-      enabled: habilitado && !_guardando,
+      enabled: habilitado && !_bloqueado,
       maxLength: maximo,
       minLines: lineas,
       maxLines: lineas == 1 ? 1 : lineas + 2,
@@ -161,7 +186,7 @@ class _PantallaEditarFichaAnimalEstado
             child: Text(opcion.isEmpty ? 'Sin especificar' : opcion),
           ),
       ],
-      onChanged: _guardando || _edicionLimitada ? null : alCambiar,
+      onChanged: _bloqueado || _edicionLimitada ? null : alCambiar,
     );
   }
 
@@ -234,7 +259,229 @@ class _PantallaEditarFichaAnimalEstado
     );
   }
 
+  Future<void> _seleccionarFoto() async {
+    if (_bloqueado || _seleccionando || !_puedeCambiarFoto) return;
+    setState(() => _seleccionando = true);
+    try {
+      final archivo = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
+        requestFullMetadata: false,
+      );
+      if (archivo == null) return;
+      if (await archivo.length() >
+          ServicioFotografiasAnimales.limiteFotografia) {
+        throw const ErrorFotografiaAnimal(
+          'Selecciona una fotografía de hasta 5 MB.',
+        );
+      }
+      final bytes = await archivo.readAsBytes();
+      ServicioFotografiasAnimales.detectarFormato(bytes);
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1600);
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+      if (!mounted) return;
+      setState(() {
+        _fotoNueva = bytes;
+        _errorCorreccion = null;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _errorCorreccion = error is ErrorFotografiaAnimal
+              ? error.mensaje
+              : 'No se pudo seleccionar la fotografía.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _seleccionando = false);
+    }
+  }
+
+  Widget _seccionFotografia() {
+    final nueva = _fotoNueva;
+    final url = _animal.urlFotografia?.trim() ?? '';
+    return _seccion(
+      titulo: 'Fotografía del animal',
+      icono: Icons.photo_camera_outlined,
+      campos: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: 180,
+            width: double.infinity,
+            child: nueva != null
+                ? Image.memory(
+                    nueva,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, error, stack) => const Center(
+                      child: Text('No se pudo mostrar la imagen seleccionada.'),
+                    ),
+                  )
+                : url.isEmpty
+                ? const Center(child: Text('No hay fotografía registrada.'))
+                : Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (_, child, progreso) => progreso == null
+                        ? child
+                        : const Center(child: CircularProgressIndicator()),
+                    errorBuilder: (_, error, stack) => const Center(
+                      child: Text(
+                        'No se pudo cargar la fotografía registrada.',
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        if (nueva != null) const Text('Nueva fotografía seleccionada.'),
+        if (_guardadoCorreccion?.fotoConfirmada == true)
+          const Text('Fotografía guardada. No se volverá a subir.'),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _bloqueado || _seleccionando || !_puedeCambiarFoto
+              ? null
+              : _seleccionarFoto,
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          label: Text(
+            _seleccionando ? 'Seleccionando...' : 'Cambiar fotografía',
+          ),
+        ),
+        if (nueva != null && !_bloqueado)
+          TextButton(
+            onPressed: _seleccionando
+                ? null
+                : () => setState(() => _fotoNueva = null),
+            child: const Text('Descartar fotografía seleccionada'),
+          ),
+        if (!ConfiguracionEntorno.habilitarServiciosExternos)
+          const Text('El entorno actual no permite subir fotografías.'),
+      ],
+    );
+  }
+
+  bool get _datosCambiaron =>
+      _nombre.text.trim() != _animal.nombre.trim() ||
+      _especie != _animal.especie ||
+      _raza.text.trim() != _animal.raza.trim() ||
+      _sexo != _animal.sexo ||
+      _caracteristicas.text.trim() != _animal.caracteristicasFisicas.trim() ||
+      _observaciones.text.trim() != _animal.observaciones.trim();
+
+  Future<void> _guardarUnificado() async {
+    if (_guardando || _seleccionando || !_puedeEditar) return;
+    if (_formulario.currentState?.validate() != true) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _guardando = true;
+      _errorCorreccion = null;
+    });
+    try {
+      if (_guardadoCorreccion == null) {
+        final foto = _fotoNueva;
+        final cambiarDatos = _datosCambiaron;
+        if (!cambiarDatos && foto == null) {
+          throw const ErrorAnimales('No hay cambios para guardar.');
+        }
+        if (foto != null) {
+          if (!_puedeCambiarFoto ||
+              !ConfiguracionEntorno.habilitarServiciosExternos) {
+            throw const ErrorAnimales(
+              'La subida de fotografías no está disponible. No se guardaron cambios.',
+            );
+          }
+          ServicioFotografiasAnimales.detectarFormato(foto);
+        }
+        if (cambiarDatos &&
+            (!(const ['Perro', 'Gato']).contains(_especie) ||
+                !(const [
+                  'Macho',
+                  'Hembra',
+                  'No identificado',
+                ]).contains(_sexo))) {
+          throw const ErrorAnimales(
+            'Completa la especie y el sexo antes de guardar.',
+          );
+        }
+        final confirmado = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Guardar correcciones'),
+            content: const Text(
+              'Los cambios se registrarán en el historial. '
+              'Después deberás verificar la ficha actualizada.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Guardar'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmado != true) return;
+        final motivo = _motivo.text.trim();
+        _guardadoCorreccion = GuardadoCorreccionAnimal(
+          fotografia: foto == null
+              ? null
+              : SolicitudSustitucionFotografia(
+                  idAnimal: _animal.id,
+                  idFotografia: ServicioAnimales.nuevoIdentificador(),
+                  versionEsperada: _animal.versionFicha,
+                  motivo: motivo,
+                  fotografia: Uint8List.fromList(foto),
+                ),
+          datos: cambiarDatos
+              ? SolicitudEdicionFichaAnimal(
+                  idAnimal: _animal.id,
+                  versionEsperada:
+                      _animal.versionFicha + (foto == null ? 0 : 1),
+                  nombre: _nombre.text.trim(),
+                  especie: _especie,
+                  raza: _raza.text.trim(),
+                  sexo: _sexo,
+                  caracteristicasFisicas: _caracteristicas.text.trim(),
+                  observaciones: _observaciones.text.trim(),
+                  motivo: motivo,
+                )
+              : null,
+        );
+      }
+      await _guardadoCorreccion!.guardar();
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      final detalle = error is ErrorFotografiaAnimal
+          ? error.mensaje
+          : ServicioAnimales.mensajeError(error);
+      setState(() {
+        _errorCorreccion = _guardadoCorreccion?.fotoConfirmada == true
+            ? 'La fotografía se guardó; faltan los datos. Reintenta sin volver a subirla. $detalle'
+            : _guardadoCorreccion != null
+            ? 'No se confirmó el guardado completo. Reintenta o vuelve a la ficha para actualizarla. $detalle'
+            : detalle;
+      });
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
   Future<void> _guardar() async {
+    if (widget.correccionUnificada) {
+      await _guardarUnificado();
+      return;
+    }
     if (_guardando || !_puedeEditar) return;
 
     if (_formulario.currentState?.validate() != true) {
@@ -312,11 +559,13 @@ class _PantallaEditarFichaAnimalEstado
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_guardando,
+      canPop: !_guardando && !_seleccionando,
       child: Scaffold(
         backgroundColor: TemaPatitas.colorCremaFondo,
         appBar: AppBar(
-          title: const Text('Editar ficha'),
+          title: Text(
+            widget.correccionUnificada ? 'Corregir ficha' : 'Editar ficha',
+          ),
           backgroundColor: TemaPatitas.colorCremaFondo,
           foregroundColor: _cafe,
         ),
@@ -345,6 +594,18 @@ class _PantallaEditarFichaAnimalEstado
                       const SizedBox(height: 16),
 
                       _aviso(),
+                      if (widget.correccionUnificada) ...[
+                        const SizedBox(height: 16),
+                        if (widget.instrucciones.trim().isNotEmpty) ...[
+                          _seccion(
+                            titulo: 'Correcciones necesarias',
+                            icono: Icons.info_outline,
+                            campos: [Text(widget.instrucciones)],
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        _seccionFotografia(),
+                      ],
 
                       const SizedBox(height: 16),
 
@@ -451,11 +712,19 @@ class _PantallaEditarFichaAnimalEstado
                       ),
 
                       const SizedBox(height: 24),
-
+                      if (_errorCorreccion != null) ...[
+                        Text(
+                          _errorCorreccion!,
+                          style: const TextStyle(color: Color(0xFF991B1B)),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       SizedBox(
                         height: 52,
                         child: FilledButton.icon(
-                          onPressed: _guardando ? null : _guardar,
+                          onPressed: _guardando || _seleccionando
+                              ? null
+                              : _guardar,
                           style: FilledButton.styleFrom(
                             backgroundColor: _cafe,
                             foregroundColor: Colors.white,
@@ -472,6 +741,10 @@ class _PantallaEditarFichaAnimalEstado
                           label: Text(
                             _guardando
                                 ? 'Guardando cambios...'
+                                : _guardadoCorreccion != null
+                                ? 'Reintentar guardado'
+                                : widget.correccionUnificada
+                                ? 'Guardar correcciones'
                                 : 'Guardar modificaciones',
                           ),
                         ),

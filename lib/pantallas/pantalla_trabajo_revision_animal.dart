@@ -4,8 +4,15 @@ import '../componentes/acciones_revision_animal.dart';
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
+import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
+import '../servicios/servicio_revision_animales.dart';
+import 'pantalla_historial_ficha_animal.dart';
+import 'pantalla_editar_ficha_animal.dart';
+import 'pantalla_recomendacion_animal.dart';
+import 'pantalla_decision_administrativa_animal.dart';
+import 'pantalla_verificacion_fisica_animal.dart';
 import '../tema/tema_patitas.dart';
 
 class PantallaTrabajoRevisionAnimal extends StatefulWidget {
@@ -26,11 +33,16 @@ class PantallaTrabajoRevisionAnimal extends StatefulWidget {
 class _PantallaTrabajoRevisionAnimalEstado
     extends State<PantallaTrabajoRevisionAnimal> {
   AnimalModelo? _animal;
+  Map<String, dynamic> _verificacion = {};
+  String? _errorVerificacion;
+  String? _instrucciones;
+  bool _errorInstrucciones = false;
 
   bool _cargando = true;
   String? _error;
 
   int _consulta = 0;
+  bool _flujoEnCurso = false;
 
   static const _cafe = Color(0xFF594434);
   static const _verde = Color(0xFF14563C);
@@ -60,6 +72,7 @@ class _PantallaTrabajoRevisionAnimalEstado
   }
 
   void _alCambiar() {
+    if (_flujoEnCurso) return;
     _actualizar();
   }
 
@@ -97,8 +110,55 @@ class _PantallaTrabajoRevisionAnimalEstado
         }
       }
 
+      Map<String, dynamic> verificacion = {};
+      String? errorVerificacion;
+      String? instrucciones;
+      var errorInstrucciones = false;
+      if (encontrado != null && encontrado.permiteVerificacionFisica) {
+        try {
+          verificacion = await ServicioRevisionAnimales.obtenerVerificacion(
+            encontrado.id,
+          );
+          final versionActual = verificacion['version_actual'];
+          if (versionActual != null &&
+              versionActual != encontrado.versionFicha) {
+            throw const ErrorAnimales(
+              'La ficha cambió. Actualiza la revisión.',
+            );
+          }
+          if (verificacion['vigente'] != true &&
+              verificacion['vigente'] != false) {
+            throw const ErrorAnimales('Respuesta de verificación no válida.');
+          }
+        } catch (error) {
+          errorVerificacion = ServicioAnimales.mensajeError(error);
+        }
+      }
+      if (!mounted || consulta != _consulta) return;
+      if (encontrado != null && encontrado.estaDevuelta) {
+        try {
+          final decisiones = await ServicioRevisionAnimales.historialDecisiones(
+            encontrado.id,
+          );
+          for (final decision in decisiones) {
+            if (decision['decision'] == 'devuelta' &&
+                decision['ciclo_revision'] == encontrado.cicloRevision) {
+              instrucciones = decision['instrucciones_correccion']?.toString();
+              break;
+            }
+          }
+        } catch (_) {
+          errorInstrucciones = true;
+        }
+      }
+      if (!mounted || consulta != _consulta) return;
+
       setState(() {
         _animal = encontrado;
+        _verificacion = verificacion;
+        _errorVerificacion = errorVerificacion;
+        _instrucciones = instrucciones;
+        _errorInstrucciones = errorInstrucciones;
 
         if (encontrado == null) {
           _error = 'La ficha ya no se encuentra disponible.';
@@ -123,12 +183,13 @@ class _PantallaTrabajoRevisionAnimalEstado
     required String titulo,
     required IconData icono,
     required List<Widget> contenido,
+    Color fondo = Colors.white,
   }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: fondo,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _borde),
       ),
@@ -153,54 +214,6 @@ class _PantallaTrabajoRevisionAnimalEstado
           ),
           const SizedBox(height: 16),
           ...contenido,
-        ],
-      ),
-    );
-  }
-
-  Widget _avisoResponsabilidad(AnimalModelo animal) {
-    final responsable = animal.revisionAsignadaAlUsuario(
-      widget.perfil.idUsuario,
-    );
-
-    final String mensaje;
-
-    if (responsable) {
-      mensaje =
-          'Eres el responsable de esta revisión. '
-          'Puedes realizar las acciones habilitadas '
-          'según el estado actual de la ficha.';
-    } else if (animal.tieneRevisionAsignada) {
-      mensaje =
-          'Esta revisión está asignada a otra persona. '
-          'Puedes consultar su información. '
-          'Las acciones administrativas se habilitarán '
-          'según tus permisos.';
-    } else {
-      mensaje =
-          'La ficha no tiene un responsable asignado. '
-          'Consulta las acciones disponibles.';
-    }
-
-    final color = responsable ? _verde : const Color(0xFF805000);
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: responsable ? const Color(0xFFE6F4EC) : const Color(0xFFFFEDC2),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            responsable ? Icons.assignment_ind_outlined : Icons.info_outline,
-            color: color,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(mensaje, style: TextStyle(color: color, height: 1.4)),
-          ),
         ],
       ),
     );
@@ -259,6 +272,65 @@ class _PantallaTrabajoRevisionAnimalEstado
       );
     }
 
+    final etapa = etapaTrabajoRevision(animal, _verificacion);
+    final esResponsable = animal.revisionAsignadaAlUsuario(
+      widget.perfil.idUsuario,
+    );
+    final puedeActuar = etapa == EtapaTrabajoRevision.decision
+        ? widget.perfil.rolActivo == RolUsuario.administrador
+        : esResponsable || etapa == EtapaTrabajoRevision.asignacion;
+    final datosVerificacion = datosVerificacionTrabajo(_verificacion);
+    final verificacionActual = verificacionActualTrabajo(animal, _verificacion);
+    final observaciones =
+        datosVerificacion['observaciones']?.toString().trim() ?? '';
+    final (titulo, descripcion, icono) = switch (etapa) {
+      EtapaTrabajoRevision.asignacion => (
+        'Sin responsable',
+        'Inicia la revisión para asumir la responsabilidad.',
+        Icons.assignment_ind_outlined,
+      ),
+      EtapaTrabajoRevision.verificar => (
+        'Verificación presencial',
+        'Comprueba la identidad, los datos y la fotografía del animal.',
+        Icons.fact_check_outlined,
+      ),
+      EtapaTrabajoRevision.corregir => (
+        'Correcciones necesarias',
+        'Corrige los datos o la fotografía. Después deberás verificar la ficha actualizada.',
+        Icons.edit_note,
+      ),
+      EtapaTrabajoRevision.volverAVerificar => (
+        'Animal no localizado',
+        'La revisión queda pendiente hasta que puedas localizar al animal.',
+        Icons.location_searching,
+      ),
+      EtapaTrabajoRevision.recomendar => (
+        'Recomendación',
+        'La identidad y los datos fueron verificados. Emite tu recomendación.',
+        Icons.assignment_turned_in_outlined,
+      ),
+      EtapaTrabajoRevision.identidadNoConfirmada => (
+        'Identidad no confirmada',
+        'Registra una recomendación desfavorable sin modificar la ficha.',
+        Icons.warning_amber_rounded,
+      ),
+      EtapaTrabajoRevision.decision => (
+        'Decisión administrativa',
+        'Consulta la recomendación y la evidencia de revisión antes de decidir.',
+        Icons.gavel_rounded,
+      ),
+      EtapaTrabajoRevision.finalizada => (
+        'Revisión cerrada',
+        'Consulta la información y el historial de la ficha.',
+        Icons.info_outline,
+      ),
+      EtapaTrabajoRevision.consulta => (
+        'Consulta de revisión',
+        'No hay una actividad de revisión disponible en este estado.',
+        Icons.info_outline,
+      ),
+    };
+
     return RefreshIndicator(
       onRefresh: _actualizar,
       child: ListView(
@@ -269,28 +341,126 @@ class _PantallaTrabajoRevisionAnimalEstado
             animal: animal,
             detalle: InsigniaRevisionAnimal(animal: animal),
           ),
-
-          const SizedBox(height: 16),
-
-          _avisoResponsabilidad(animal),
-
-          const SizedBox(height: 16),
-
-          _seccion(
-            titulo: 'Información de revisión',
-            icono: Icons.assignment_outlined,
-            contenido: [
-              InformacionRevisionAnimal(
-                animal: animal,
-                idUsuarioActual: widget.perfil.idUsuario,
-              ),
-            ],
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF6E6),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _borde),
+            ),
+            child: InformacionRevisionAnimal(
+              animal: animal,
+              idUsuarioActual: widget.perfil.idUsuario,
+            ),
           ),
-
+          if (etapa != EtapaTrabajoRevision.finalizada &&
+              etapa != EtapaTrabajoRevision.consulta &&
+              etapa != EtapaTrabajoRevision.asignacion &&
+              _errorVerificacion == null) ...[
+            const SizedBox(height: 16),
+            _progreso(etapa),
+          ],
+          if (animal.estaDevuelta) ...[
+            const SizedBox(height: 12),
+            _seccion(
+              titulo: 'Instrucciones de corrección',
+              icono: Icons.info_outline,
+              contenido: [
+                if (_errorInstrucciones)
+                  const Text(
+                    'No se pudieron consultar las instrucciones. Actualiza o consulta el historial.',
+                  )
+                else
+                  Text(
+                    _instrucciones?.trim().isNotEmpty == true
+                        ? _instrucciones!
+                        : 'Consulta el historial para conocer las instrucciones de devolución.',
+                  ),
+                if (animal.observacionRevision.trim().isNotEmpty)
+                  _dato('Motivo de devolución', animal.observacionRevision),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
-
-          _seccion(
-            titulo: 'Datos del animal',
+          if (_errorVerificacion != null)
+            _seccion(
+              titulo: 'No se pudo consultar la verificación',
+              icono: Icons.error_outline,
+              contenido: [
+                Text(_errorVerificacion!),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _actualizar,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar'),
+                ),
+              ],
+            )
+          else ...[
+            if (verificacionActual &&
+                etapa != EtapaTrabajoRevision.finalizada) ...[
+              _plegable(
+                titulo: 'Consultar verificación',
+                icono: Icons.fact_check_outlined,
+                contenido: [
+                  _dato('Resultado', switch (datosVerificacion['resultado']) {
+                    'verificada' => 'Identidad y datos verificados',
+                    'con_observaciones' => 'Requiere correcciones',
+                    'no_localizada' => 'Animal no localizado',
+                    'no_coincide' => 'Identidad no confirmada',
+                    _ => 'Sin confirmar',
+                  }),
+                  if (observaciones.isNotEmpty)
+                    _dato('Observaciones', observaciones),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            _seccion(
+              titulo: titulo,
+              icono: icono,
+              fondo:
+                  etapa == EtapaTrabajoRevision.corregir ||
+                      etapa == EtapaTrabajoRevision.identidadNoConfirmada ||
+                      etapa == EtapaTrabajoRevision.volverAVerificar
+                  ? const Color(0xFFFFF6E6)
+                  : const Color(0xFFE6F4EC),
+              contenido: [
+                Text(descripcion),
+                if (!puedeActuar &&
+                    etapa != EtapaTrabajoRevision.finalizada &&
+                    etapa != EtapaTrabajoRevision.consulta) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    etapa == EtapaTrabajoRevision.decision
+                        ? 'Pendiente de decisión administrativa.'
+                        : 'Solo el responsable puede realizar esta actividad.',
+                  ),
+                ],
+                if (etapa == EtapaTrabajoRevision.corregir &&
+                    observaciones.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _dato('Correcciones observadas', observaciones),
+                ],
+                const SizedBox(height: 12),
+                AccionesRevisionAnimal(
+                  key: ValueKey(
+                    'trabajo_revision_${animal.id}_${animal.versionFicha}_${animal.revisionAsignadaA}_${animal.revisionAdministrativa}_${etapa.name}',
+                  ),
+                  animal: animal,
+                  perfil: widget.perfil,
+                  alActualizar: _actualizar,
+                  mostrarAccesoRevision: false,
+                  etapaTrabajo: etapa,
+                  alEjecutarEtapa: () => _ejecutarFlujo(etapa),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          _plegable(
+            titulo: 'Información del animal',
             icono: Icons.pets,
             contenido: [
               _dato('Nombre', animal.nombre),
@@ -298,45 +468,249 @@ class _PantallaTrabajoRevisionAnimalEstado
               _dato('Raza', animal.raza),
               _dato('Sexo', animal.sexo),
               _dato('Características físicas', animal.caracteristicasFisicas),
+              _dato('Observaciones', animal.observaciones),
             ],
           ),
-
-          const SizedBox(height: 16),
-
-          _seccion(
-            titulo: 'Acciones disponibles',
-            icono: Icons.fact_check_outlined,
-            contenido: [
-              AccionesRevisionAnimal(
-                key: ValueKey(
-                  'trabajo_revision_${animal.id}_'
-                  '${animal.versionFicha}_'
-                  '${animal.revisionAsignadaA}_'
-                  '${animal.revisionAdministrativa}',
+          const SizedBox(height: 12),
+          if (!animal.esDemostracion)
+            OutlinedButton.icon(
+              key: ValueKey('historial_ficha_${animal.id}'),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => PantallaHistorialFichaAnimal(animal: animal),
                 ),
-                animal: animal,
-                perfil: widget.perfil,
-                alActualizar: _actualizar,
-                mostrarAccesoRevision: false,
               ),
-            ],
-          ),
-
+              icon: const Icon(Icons.history),
+              label: const Text('Historial de la ficha'),
+            ),
           const SizedBox(height: 24),
         ],
       ),
     );
   }
 
+  Widget _plegable({
+    required String titulo,
+    required IconData icono,
+    required List<Widget> contenido,
+  }) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: _borde),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        leading: Icon(icono, color: _cafe),
+        title: Text(
+          titulo,
+          style: const TextStyle(color: _cafe, fontWeight: FontWeight.w700),
+        ),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        children: contenido,
+      ),
+    );
+  }
+
+  Widget _progreso(EtapaTrabajoRevision etapa) {
+    final paso = switch (etapa) {
+      EtapaTrabajoRevision.decision => 2,
+      EtapaTrabajoRevision.recomendar ||
+      EtapaTrabajoRevision.identidadNoConfirmada => 1,
+      _ => 0,
+    };
+    const etiquetas = ['Verificación', 'Recomendación', 'Decisión'];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < etiquetas.length; i++)
+          Expanded(
+            child: Column(
+              children: [
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: i <= paso ? _verde : const Color(0xFFE7E6E2),
+                  foregroundColor: i <= paso ? Colors.white : _cafe,
+                  child: i < paso
+                      ? const Icon(Icons.check, size: 17)
+                      : Text('${i + 1}'),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  etiquetas[i],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _cafe,
+                    fontSize: 12,
+                    fontWeight: i == paso ? FontWeight.w800 : FontWeight.normal,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool get _puedeRepetirVerificacion {
+    final animal = _animal;
+    return !_cargando &&
+        _error == null &&
+        _errorVerificacion == null &&
+        animal != null &&
+        _tienePermisos &&
+        animal.permiteVerificacionFisica &&
+        animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario) &&
+        verificacionActualTrabajo(animal, _verificacion) &&
+        !ServicioRevisionAnimales.operacionEnCurso(animal.id) &&
+        etapaTrabajoRevision(animal, _verificacion) !=
+            EtapaTrabajoRevision.volverAVerificar;
+  }
+
+  bool _puedeEjecutarEtapa(AnimalModelo animal, EtapaTrabajoRevision etapa) {
+    if (!_tienePermisos ||
+        animal.esDemostracion ||
+        !animal.activo ||
+        ServicioRevisionAnimales.operacionEnCurso(animal.id)) {
+      return false;
+    }
+    if (etapa == EtapaTrabajoRevision.decision) {
+      return widget.perfil.rolActivo == RolUsuario.administrador &&
+          animal.permiteDecisionAdministrativa;
+    }
+    if (!animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario)) {
+      return false;
+    }
+    return switch (etapa) {
+      EtapaTrabajoRevision.verificar ||
+      EtapaTrabajoRevision.volverAVerificar => animal.permiteVerificacionFisica,
+      EtapaTrabajoRevision.corregir => animal.permiteEdicionDuranteRevision,
+      EtapaTrabajoRevision.recomendar ||
+      EtapaTrabajoRevision.identidadNoConfirmada => animal.permiteRecomendacion,
+      _ => false,
+    };
+  }
+
+  Future<void> _ejecutarFlujo(
+    EtapaTrabajoRevision inicial, {
+    bool repetir = false,
+  }) async {
+    if (_flujoEnCurso ||
+        _cargando ||
+        _error != null ||
+        _errorVerificacion != null) {
+      return;
+    }
+    if (repetir && !_puedeRepetirVerificacion) return;
+    _flujoEnCurso = true;
+    try {
+      var etapa = inicial;
+      var repetirAhora = repetir;
+      while (true) {
+        if (!mounted) return;
+        final animal = _animal;
+        if (animal == null ||
+            !_puedeEjecutarEtapa(animal, etapa) ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          break;
+        }
+        if (!repetirAhora &&
+            etapaTrabajoRevision(animal, _verificacion) != etapa) {
+          break;
+        }
+        final observaciones =
+            datosVerificacionTrabajo(
+              _verificacion,
+            )['observaciones']?.toString().trim() ??
+            '';
+        final instrucciones = [
+          if (animal.estaDevuelta && _instrucciones?.trim().isNotEmpty == true)
+            _instrucciones!.trim(),
+          if (observaciones.isNotEmpty) observaciones,
+        ].join('\n\n');
+        final pantalla = switch (etapa) {
+          EtapaTrabajoRevision.verificar ||
+          EtapaTrabajoRevision.volverAVerificar =>
+            PantallaVerificacionFisicaAnimal(
+              animal: animal,
+              perfil: widget.perfil,
+              requiereJustificacion: repetirAhora,
+            ),
+          EtapaTrabajoRevision.corregir => PantallaEditarFichaAnimal(
+            animal: animal,
+            perfil: widget.perfil,
+            correccionUnificada: true,
+            instrucciones: instrucciones,
+          ),
+          EtapaTrabajoRevision.recomendar ||
+          EtapaTrabajoRevision.identidadNoConfirmada =>
+            PantallaRecomendacionAnimal(animal: animal, perfil: widget.perfil),
+          EtapaTrabajoRevision.decision => PantallaDecisionAdministrativaAnimal(
+            animal: animal,
+            perfil: widget.perfil,
+          ),
+          _ => null,
+        };
+        if (pantalla == null) break;
+        final guardado = await Navigator.of(context)
+            .push<bool>(MaterialPageRoute(builder: (_) => pantalla));
+        if (!mounted) return;
+        // Incluso al cancelar, una corrección parcial puede haber cambiado la versión.
+        await _actualizar();
+        if (!mounted ||
+            guardado != true ||
+            _cargando ||
+            _error != null ||
+            _errorVerificacion != null ||
+            _animal == null) {
+          break;
+        }
+        final siguiente = siguienteEtapaAutomatica(
+          etapa,
+          etapaTrabajoRevision(_animal!, _verificacion),
+        );
+        if (siguiente == null) break;
+        // Una revisión puede cambiar de responsable mientras hay un formulario abierto.
+        if (!_puedeEjecutarEtapa(_animal!, siguiente)) break;
+        etapa = siguiente;
+        repetirAhora = false;
+      }
+    } finally {
+      _flujoEnCurso = false;
+    }
+  }
+
+  Future<void> _repetirVerificacion() =>
+      _ejecutarFlujo(EtapaTrabajoRevision.verificar, repetir: true);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: TemaPatitas.colorCremaFondo,
       appBar: AppBar(
-        title: const Text('Revisión de ficha'),
-        backgroundColor: TemaPatitas.colorCremaFondo,
-        foregroundColor: _cafe,
+        title: const Text('Gestión de ficha'),
+        backgroundColor: _verde,
+        foregroundColor: Colors.white,
+        titleTextStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
         actions: [
+          if (_puedeRepetirVerificacion)
+            PopupMenuButton<String>(
+              tooltip: 'Opciones de verificación',
+              icon: const Icon(Icons.more_vert, color: Colors.white),
+              onSelected: (_) => _repetirVerificacion(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'repetir',
+                  child: Text('Repetir verificación'),
+                ),
+              ],
+            ),
           IconButton(
             tooltip: 'Actualizar revisión',
             onPressed: _cargando ? null : _actualizar,

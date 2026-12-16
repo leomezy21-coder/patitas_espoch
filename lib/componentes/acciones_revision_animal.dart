@@ -6,6 +6,7 @@ import '../servicios/servicio_fotografias_animales.dart';
 import 'package:flutter/material.dart';
 
 import '../modelos/animal_modelo.dart';
+import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import 'dialogo_asignar_responsable_animal.dart';
 import 'componentes_revision_animal.dart';
@@ -24,6 +25,8 @@ class AccionesRevisionAnimal extends StatefulWidget {
   final VoidCallback? alActualizar;
   final bool mostrarAccesoRevision;
   final bool modoTarjeta;
+  final EtapaTrabajoRevision? etapaTrabajo;
+  final VoidCallback? alEjecutarEtapa;
   final VoidCallback? alConsultarTarjeta;
   final List<PopupMenuEntry<VoidCallback>> opcionesAdministrativas;
 
@@ -34,6 +37,8 @@ class AccionesRevisionAnimal extends StatefulWidget {
     this.alActualizar,
     this.mostrarAccesoRevision = true,
     this.modoTarjeta = false,
+    this.etapaTrabajo,
+    this.alEjecutarEtapa,
     this.alConsultarTarjeta,
     this.opcionesAdministrativas = const [],
   });
@@ -737,8 +742,79 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
     ),
   );
 
+  Widget _construirTrabajo(EtapaTrabajoRevision etapa) {
+    if (_ocupado) return _indicadorProcesando();
+
+    final acciones = <Widget>[
+      if (etapa == EtapaTrabajoRevision.asignacion && _puedeTomar)
+        FilledButton.icon(
+          key: ValueKey('tomar_revision_${_animal.id}'),
+          onPressed: _tomarRevision,
+          icon: const Icon(Icons.assignment_ind_outlined),
+          label: const Text('Iniciar revisión'),
+        ),
+      if ((etapa == EtapaTrabajoRevision.verificar ||
+              etapa == EtapaTrabajoRevision.volverAVerificar) &&
+          _puedeVerificar)
+        FilledButton.icon(
+          key: ValueKey('verificar_fisicamente_${_animal.id}'),
+          onPressed: widget.alEjecutarEtapa ?? _verificarFisicamente,
+          icon: const Icon(Icons.fact_check_outlined),
+          label: Text(
+            etapa == EtapaTrabajoRevision.volverAVerificar
+                ? 'Volver a verificar'
+                : 'Realizar verificación',
+          ),
+        ),
+      if (etapa == EtapaTrabajoRevision.corregir && _esResponsable) ...[
+        if (_puedeEditar)
+          FilledButton.icon(
+            key: ValueKey('editar_ficha_${_animal.id}'),
+            onPressed: widget.alEjecutarEtapa ?? _editarFicha,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Corregir ficha'),
+          ),
+        if (_puedeCambiarFotografia && widget.alEjecutarEtapa == null)
+          OutlinedButton.icon(
+            key: ValueKey('cambiar_fotografia_${_animal.id}'),
+            onPressed: _cambiarFotografia,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Cambiar fotografía'),
+          ),
+      ],
+      if ((etapa == EtapaTrabajoRevision.recomendar ||
+              etapa == EtapaTrabajoRevision.identidadNoConfirmada) &&
+          _puedeRecomendar)
+        FilledButton.icon(
+          key: ValueKey('emitir_recomendacion_${_animal.id}'),
+          onPressed: widget.alEjecutarEtapa ?? _emitirRecomendacion,
+          icon: const Icon(Icons.assignment_turned_in_outlined),
+          label: const Text('Emitir recomendación'),
+        ),
+      if (etapa == EtapaTrabajoRevision.decision && _puedeDecidir)
+        FilledButton.icon(
+          key: ValueKey('decision_administrativa_${_animal.id}'),
+          onPressed: widget.alEjecutarEtapa ?? _tomarDecision,
+          icon: const Icon(Icons.gavel_rounded),
+          label: const Text('Tomar decisión'),
+        ),
+    ];
+    if (acciones.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < acciones.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          acciones[i],
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final etapa = widget.etapaTrabajo;
+    if (etapa != null) return _construirTrabajo(etapa);
     if (widget.modoTarjeta) return _construirTarjeta();
     if (!_mostrarAcciones) return const SizedBox.shrink();
 

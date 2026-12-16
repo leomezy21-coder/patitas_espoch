@@ -12,11 +12,13 @@ import '../tema/tema_patitas.dart';
 class PantallaVerificacionFisicaAnimal extends StatefulWidget {
   final AnimalModelo animal;
   final PerfilUsuarioModelo perfil;
+  final bool requiereJustificacion;
 
   const PantallaVerificacionFisicaAnimal({
     super.key,
     required this.animal,
     required this.perfil,
+    this.requiereJustificacion = false,
   });
 
   @override
@@ -36,11 +38,19 @@ class _PantallaVerificacionFisicaAnimalEstado
   ResultadoVerificacionFisica? _resultado;
 
   bool _guardando = false;
+  NetworkImage? _imagenRegistrada;
+  ImageStream? _flujoImagen;
+  ImageStreamListener? _escuchaImagen;
+  bool _fotoVisible = false;
+  bool _errorFoto = false;
+  bool _reintentandoFoto = false;
 
   static const _cafe = Color(0xFF594434);
   static const _borde = Color(0xFFEBD2B0);
 
   AnimalModelo get _animal => widget.animal;
+
+  bool get _sinFotografia => _animal.urlFotografia?.trim().isNotEmpty != true;
 
   bool get _puedeVerificar =>
       widget.perfil.activo &&
@@ -51,7 +61,82 @@ class _PantallaVerificacionFisicaAnimalEstado
       _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_sinFotografia && _imagenRegistrada == null) {
+      _imagenRegistrada = NetworkImage(_animal.urlFotografia!.trim());
+      _escucharFoto();
+    }
+  }
+
+  void _desconectarFoto() {
+    final flujo = _flujoImagen;
+    final escucha = _escuchaImagen;
+    if (flujo != null && escucha != null) flujo.removeListener(escucha);
+    _flujoImagen = null;
+    _escuchaImagen = null;
+  }
+
+  void _escucharFoto() {
+    final imagen = _imagenRegistrada;
+    if (imagen == null) return;
+    _desconectarFoto();
+    final flujo = imagen.resolve(createLocalImageConfiguration(context));
+    final escucha = ImageStreamListener(
+      (info, sincrona) {
+        info.dispose();
+        if (!mounted) return;
+        void actualizar() {
+          _fotoVisible = true;
+          _errorFoto = false;
+        }
+
+        if (sincrona) {
+          actualizar();
+        } else {
+          setState(actualizar);
+        }
+      },
+      onError: (error, stack) {
+        if (!mounted) return;
+        setState(() {
+          _fotoVisible = false;
+          _errorFoto = true;
+          _coincideFotografia = null;
+          _actualizarResultado();
+        });
+      },
+    );
+    _flujoImagen = flujo;
+    _escuchaImagen = escucha;
+    flujo.addListener(escucha);
+  }
+
+  Future<void> _reintentarFoto() async {
+    if (_guardando || _reintentandoFoto || _imagenRegistrada == null) {
+      return;
+    }
+    setState(() {
+      _reintentandoFoto = true;
+      _fotoVisible = false;
+      _errorFoto = false;
+      _coincideFotografia = null;
+      _actualizarResultado();
+    });
+    _desconectarFoto();
+    try {
+      await _imagenRegistrada!.evict();
+      if (mounted) _escucharFoto();
+    } catch (_) {
+      if (mounted) setState(() => _errorFoto = true);
+    } finally {
+      if (mounted) setState(() => _reintentandoFoto = false);
+    }
+  }
+
+  @override
   void dispose() {
+    _desconectarFoto();
     _observaciones.dispose();
     super.dispose();
   }
@@ -72,7 +157,8 @@ class _PantallaVerificacionFisicaAnimalEstado
     if (_coincideCaracteristicas == true && _coincideFotografia == true) {
       _resultado = ResultadoVerificacionFisica.verificada;
     } else {
-      _resultado = ResultadoVerificacionFisica.noCoincide;
+      // No asumir si los datos son corregibles o si la identidad es dudosa.
+      _resultado = null;
     }
   }
 
@@ -80,7 +166,7 @@ class _PantallaVerificacionFisicaAnimalEstado
     setState(() {
       _localizado = valor;
       _coincideCaracteristicas = null;
-      _coincideFotografia = null;
+      _coincideFotografia = valor && _sinFotografia ? false : null;
       _actualizarResultado();
     });
   }
@@ -191,10 +277,7 @@ class _PantallaVerificacionFisicaAnimalEstado
     }
 
     if (_coincideCaracteristicas == true && _coincideFotografia == true) {
-      return [
-        ResultadoVerificacionFisica.verificada,
-        ResultadoVerificacionFisica.conObservaciones,
-      ];
+      return [ResultadoVerificacionFisica.verificada];
     }
 
     return [
@@ -220,7 +303,13 @@ class _PantallaVerificacionFisicaAnimalEstado
       children: [
         for (final resultado in disponibles)
           ChoiceChip(
-            label: Text(resultado.etiqueta),
+            label: Text(switch (resultado) {
+              ResultadoVerificacionFisica.conObservaciones =>
+                'Mismo animal, requiere correcciones',
+              ResultadoVerificacionFisica.noCoincide =>
+                'Identidad no confirmada',
+              _ => resultado.etiqueta,
+            }),
             selected: _resultado == resultado,
             selectedColor: const Color(0xFFFFEDC2),
             onSelected: _guardando
@@ -249,6 +338,21 @@ class _PantallaVerificacionFisicaAnimalEstado
   Future<void> _guardar() async {
     if (_guardando || !_puedeVerificar) return;
 
+    if (_localizado == true &&
+        !_sinFotografia &&
+        !_fotoVisible &&
+        _coincideFotografia != false) {
+      _mostrarError(
+        'Visualiza la fotografía o indica que no se pudo comprobar.',
+      );
+      return;
+    }
+    if (_coincideFotografia == true && !_fotoVisible) {
+      _mostrarError(
+        'No puedes confirmar una fotografía que no has visualizado.',
+      );
+      return;
+    }
     if (_localizado == null || _resultado == null) {
       _mostrarError('Completa todas las comprobaciones físicas.');
       return;
@@ -326,7 +430,7 @@ class _PantallaVerificacionFisicaAnimalEstado
       child: Scaffold(
         backgroundColor: TemaPatitas.colorCremaFondo,
         appBar: AppBar(
-          title: const Text('Verificación física'),
+          title: const Text('Verificación presencial'),
           backgroundColor: TemaPatitas.colorCremaFondo,
           foregroundColor: _cafe,
         ),
@@ -403,19 +507,69 @@ class _PantallaVerificacionFisicaAnimalEstado
 
                             const Divider(height: 28),
 
-                            _pregunta(
-                              titulo: '¿Coincide la fotografía?',
-                              descripcion:
-                                  'Comprueba que la fotografía '
-                                  'corresponde al mismo animal.',
-                              valor: _coincideFotografia,
-                              alCambiar: (valor) {
-                                setState(() {
-                                  _coincideFotografia = valor;
-                                  _actualizarResultado();
-                                });
-                              },
-                            ),
+                            if (_sinFotografia)
+                              const Text(
+                                'La ficha no tiene una fotografía disponible. '
+                                'No se puede confirmar su coincidencia.',
+                              )
+                            else if (!_fotoVisible) ...[
+                              Text(
+                                _errorFoto
+                                    ? 'Existe una fotografía registrada, pero no se pudo cargar. No confirmes su coincidencia.'
+                                    : 'Cargando la fotografía registrada...',
+                              ),
+                              if (_errorFoto) ...[
+                                OutlinedButton.icon(
+                                  onPressed: _reintentandoFoto || _guardando
+                                      ? null
+                                      : _reintentarFoto,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Reintentar fotografía'),
+                                ),
+                                ChoiceChip(
+                                  label: const Text('Fotografía no comprobada'),
+                                  selected: _coincideFotografia == false,
+                                  onSelected: _guardando
+                                      ? null
+                                      : (_) {
+                                          setState(() {
+                                            _coincideFotografia = false;
+                                            _actualizarResultado();
+                                          });
+                                        },
+                                ),
+                                const Text(
+                                  'Si no puedes comprobar la foto, explica el problema en las observaciones. No podrás registrar una verificación satisfactoria.',
+                                ),
+                              ] else
+                                const LinearProgressIndicator(),
+                            ] else ...[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  height: 200,
+                                  child: Image(
+                                    image: _imagenRegistrada!,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              _pregunta(
+                                titulo: '¿Coincide la fotografía?',
+                                descripcion:
+                                    'Comprueba que la fotografía '
+                                    'corresponde al mismo animal.',
+                                valor: _coincideFotografia,
+                                alCambiar: (valor) {
+                                  setState(() {
+                                    _coincideFotografia = valor;
+                                    _actualizarResultado();
+                                  });
+                                },
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -437,17 +591,21 @@ class _PantallaVerificacionFisicaAnimalEstado
                             maxLines: 6,
                             maxLength: 2000,
                             textCapitalization: TextCapitalization.sentences,
-                            decoration: const InputDecoration(
-                              labelText: 'Observaciones',
-                              hintText:
-                                  'Describe lo observado durante '
-                                  'la verificación física.',
+                            decoration: InputDecoration(
+                              labelText: widget.requiereJustificacion
+                                  ? 'Motivo de repetición y observaciones'
+                                  : 'Observaciones',
+                              hintText: widget.requiereJustificacion
+                                  ? 'Explica por qué es necesario verificar otra vez.'
+                                  : 'Describe lo observado durante la verificación presencial.',
                               alignLabelWithHint: true,
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
                             ),
                             validator: (valor) {
-                              if (_resultado !=
-                                      ResultadoVerificacionFisica.verificada &&
+                              if ((widget.requiereJustificacion ||
+                                      _resultado !=
+                                          ResultadoVerificacionFisica
+                                              .verificada) &&
                                   (valor == null || valor.trim().isEmpty)) {
                                 return 'Describe el motivo del resultado.';
                               }

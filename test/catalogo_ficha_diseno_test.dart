@@ -799,7 +799,8 @@ void main() {
         ultimoAvistamiento: '',
       );
       await montarVista(tester, const PantallaFichaAnimal(animal: animal));
-      expect(find.text('Sin fotografía'), findsOneWidget);
+      expect(find.text('Foto no disponible'), findsOneWidget);
+      expect(find.text('Sin fotografía'), findsNothing);
       expect(find.text('Sin información disponible'), findsWidgets);
       expect(find.text('Seguro'), findsNothing);
       expect(find.text('Vacunado'), findsNothing);

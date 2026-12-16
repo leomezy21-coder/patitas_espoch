@@ -7,6 +7,7 @@ import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/vista_catalogo_animales.dart';
 import 'package:patitas_espoch/pantallas/pantalla_trabajo_revision_animal.dart';
 import 'package:patitas_espoch/servicios/servicio_animales.dart';
+import 'package:patitas_espoch/servicios/servicio_revision_animales.dart';
 
 import 'soporte/proveedor_animales_memoria.dart';
 
@@ -28,6 +29,7 @@ AnimalModelo ficha({
   String estado = 'pendiente',
   bool activa = true,
   String? responsable,
+  int version = 1,
 }) {
   return AnimalModelo.desdeSupabase({
     'id_animal': idFicha,
@@ -36,7 +38,7 @@ AnimalModelo ficha({
     'activo': activa,
     'revision_administrativa': estado,
     'revision_asignada_a': responsable,
-    'version_ficha': 1,
+    'version_ficha': version,
     'ciclo_revision': 1,
     'estado_vacunacion': 'pendiente',
     'estado_comportamiento': 'pendiente',
@@ -101,6 +103,85 @@ Future<void> seleccionarSeccion(WidgetTester tester, String seccion) async {
   await pulsar(tester, selector);
 }
 
+Map<String, dynamic> verificacionDePrueba(
+  String resultado, {
+  int version = 1,
+  int ciclo = 1,
+  int versionActual = 1,
+  String responsable = idAdministrador,
+}) => {
+  'existe': true,
+  'vigente': true,
+  'version_actual': versionActual,
+  'resultado': resultado,
+  'version_ficha': version,
+  'ciclo_revision': ciclo,
+  'realizado_por': responsable,
+  'observaciones': 'Comprobación de prueba',
+};
+
+void configurarConsultaRevision({
+  Map<String, dynamic>? verificacion,
+  bool errorVerificacion = false,
+}) {
+  ServicioRevisionAnimales.configurarEjecutorPrueba((
+    funcion,
+    parametros,
+  ) async {
+    if (funcion == 'obtener_verificacion_fisica_animal') {
+      if (errorVerificacion) throw const ErrorAnimales('Sin conexión');
+      return verificacion ??
+          {'existe': false, 'vigente': false, 'version_actual': 1};
+    }
+    if (funcion == 'obtener_historial_decisiones_animal') {
+      return [
+        {
+          'decision': 'devuelta',
+          'ciclo_revision': 1,
+          'instrucciones_correccion': 'Comprobar fotografía y características',
+        },
+      ];
+    }
+    throw StateError('RPC inesperada: $funcion');
+  });
+  addTearDown(ServicioRevisionAnimales.restaurarEjecutor);
+}
+
+Future<void> montarTrabajo(
+  WidgetTester tester,
+  ProveedorAnimalesMemoria proveedor, {
+  Map<String, dynamic>? verificacion,
+  bool errorVerificacion = false,
+  String responsable = idAdministrador,
+  int version = 1,
+}) async {
+  final animal = ficha(
+    estado: 'en_revision',
+    responsable: responsable,
+    version: version,
+  );
+  proveedor.animales = [animal];
+  ServicioAnimales.configurarProveedorPrueba(proveedor);
+  addTearDown(ServicioAnimales.restaurarProveedor);
+  configurarConsultaRevision(
+    verificacion: verificacion,
+    errorVerificacion: errorVerificacion,
+  );
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(430, 1000);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: PantallaTrabajoRevisionAnimal(
+        animal: animal,
+        perfil: perfil(RolUsuario.personalAutorizado),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> montar(
   WidgetTester tester,
   ProveedorAnimalesMemoria proveedor,
@@ -109,6 +190,7 @@ Future<void> montar(
   String seccion = 'pendientes',
 }) async {
   proveedor.animales = [animal];
+  configurarConsultaRevision();
 
   ServicioAnimales.configurarProveedorPrueba(proveedor);
   addTearDown(ServicioAnimales.restaurarProveedor);
@@ -520,12 +602,13 @@ void main() {
       tester,
       find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
     );
-    expect(
-      find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
-      findsOneWidget,
+    expect(find.byKey(ValueKey('emitir_recomendacion_$idFicha')), findsNothing);
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+    expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
+    await mostrarAccionesTrabajo(
+      tester,
+      find.byKey(ValueKey('historial_ficha_$idFicha')),
     );
-    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsOneWidget);
-    expect(find.byKey(ValueKey('historial_ficha_$idFicha')), findsOneWidget);
     expect(proveedor.animales.single.revisionAdministrativa, 'en_revision');
   });
 
@@ -587,24 +670,224 @@ void main() {
     );
   });
 
-  testWidgets('GFA-18: ficha devuelta conserva el acceso a la corrección', (
+  testWidgets(
+    'GFA-18: ficha devuelta muestra instrucciones y verifica primero',
+    (tester) async {
+      await montar(
+        tester,
+        proveedor,
+        ficha(estado: 'devuelta', responsable: idAdministrador),
+        rol: RolUsuario.personalAutorizado,
+        seccion: 'devueltas',
+      );
+
+      expect(find.text('Continuar corrección'), findsOneWidget);
+      await pulsar(tester, find.byKey(ValueKey('ver_revision_$idFicha')));
+      expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+      await mostrarAccionesTrabajo(
+        tester,
+        find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+      );
+      expect(
+        find.text('Comprobar fotografía y características'),
+        findsOneWidget,
+      );
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+      expect(proveedor.animales.single.revisionAdministrativa, 'devuelta');
+    },
+  );
+
+  testWidgets('GFA-19: verificación vigente habilita solo recomendación', (
     tester,
   ) async {
-    await montar(
+    await montarTrabajo(
       tester,
       proveedor,
-      ficha(estado: 'devuelta', responsable: idAdministrador),
-      rol: RolUsuario.personalAutorizado,
-      seccion: 'devueltas',
+      verificacion: verificacionDePrueba('verificada'),
     );
-
-    expect(find.text('Continuar corrección'), findsOneWidget);
-    await pulsar(tester, find.byKey(ValueKey('ver_revision_$idFicha')));
-    expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
-    await mostrarAccionesTrabajo(
-      tester,
-      find.byKey(ValueKey('editar_ficha_$idFicha')),
+    expect(
+      find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+      findsOneWidget,
     );
-    expect(proveedor.animales.single.revisionAdministrativa, 'devuelta');
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+    expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
+    expect(
+      find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+      findsNothing,
+    );
   });
+
+  testWidgets(
+    'GFA-20: observaciones habilitan corrección pero no recomendación',
+    (tester) async {
+      await montarTrabajo(
+        tester,
+        proveedor,
+        verificacion: verificacionDePrueba('con_observaciones'),
+      );
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsOneWidget);
+      expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
+      expect(
+        find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+        findsNothing,
+      );
+      expect(find.text('Comprobación de prueba'), findsWidgets);
+    },
+  );
+
+  testWidgets('GFA-21: otra versión obliga a verificar de nuevo', (
+    tester,
+  ) async {
+    await montarTrabajo(
+      tester,
+      proveedor,
+      version: 2,
+      verificacion: verificacionDePrueba('con_observaciones', versionActual: 2),
+    );
+    expect(
+      find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+    expect(find.byKey(ValueKey('emitir_recomendacion_$idFicha')), findsNothing);
+  });
+
+  testWidgets(
+    'GFA-22: animal no localizado no habilita edición ni recomendación',
+    (tester) async {
+      await montarTrabajo(
+        tester,
+        proveedor,
+        verificacion: verificacionDePrueba('no_localizada'),
+      );
+      expect(find.text('Volver a verificar'), findsOneWidget);
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+      expect(
+        find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('GFA-23: identidad dudosa permite recomendar sin editar', (
+    tester,
+  ) async {
+    await montarTrabajo(
+      tester,
+      proveedor,
+      verificacion: verificacionDePrueba('no_coincide'),
+    );
+    expect(find.text('Identidad no confirmada'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+  });
+
+  testWidgets(
+    'GFA-24: error de consulta no se interpreta como verificación pendiente',
+    (tester) async {
+      await montarTrabajo(tester, proveedor, errorVerificacion: true);
+      expect(find.text('No se pudo consultar la verificación'), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+        findsNothing,
+      );
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+      expect(
+        find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'GFA-25: revisión ajena no permite corregir aunque tenga observaciones',
+    (tester) async {
+      const otraPersona = '44444444-4444-4444-8444-444444444444';
+      await montarTrabajo(
+        tester,
+        proveedor,
+        responsable: otraPersona,
+        verificacion: verificacionDePrueba(
+          'con_observaciones',
+          responsable: otraPersona,
+        ),
+      );
+      expect(
+        find.text('Solo el responsable puede realizar esta actividad.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+      expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'GFA-26: sin foto no permite confirmar coincidencia y abre corrección',
+    (tester) async {
+      await montarTrabajo(tester, proveedor);
+      tester.view.physicalSize = const Size(430, 1800);
+      await tester.pumpAndSettle();
+      Map<String, dynamic>? registrada;
+      ServicioRevisionAnimales.configurarEjecutorPrueba((
+        funcion,
+        parametros,
+      ) async {
+        if (funcion == 'obtener_verificacion_fisica_animal') {
+          return registrada ??
+              {'existe': false, 'vigente': false, 'version_actual': 1};
+        }
+        if (funcion == 'registrar_verificacion_fisica_animal') {
+          expect(parametros['p_coincide_fotografia'], false);
+          expect(parametros['p_resultado'], 'con_observaciones');
+          registrada = verificacionDePrueba('con_observaciones');
+          return idFicha;
+        }
+        throw StateError('RPC inesperada: $funcion');
+      });
+      await pulsar(
+        tester,
+        find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+      );
+      await pulsar(tester, find.widgetWithText(ChoiceChip, 'Sí').first);
+      expect(find.text('¿Coincide la fotografía?'), findsNothing);
+      await pulsar(tester, find.widgetWithText(ChoiceChip, 'Sí').last);
+      await pulsar(tester, find.text('Mismo animal, requiere correcciones'));
+      await tester.enterText(find.byType(TextFormField), 'Falta fotografía.');
+      await pulsar(tester, find.text('Registrar verificación'));
+      await pulsar(tester, find.widgetWithText(FilledButton, 'Confirmar'));
+      expect(registrada, isNotNull);
+      expect(find.text('Corregir ficha'), findsOneWidget);
+      expect(find.text('Fotografía del animal'), findsOneWidget);
+      expect(find.text('Cambiar fotografía'), findsOneWidget);
+      final botonGuardar = find.text('Guardar correcciones');
+
+      await tester.scrollUntilVisible(
+        botonGuardar,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(botonGuardar, findsOneWidget);
+      // Cancelar la corrección no registra cambios ni abre otra actividad.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+        findsNothing,
+      );
+    },
+  );
 }
