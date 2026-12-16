@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import 'dialogo_asignar_responsable_animal.dart';
+import 'componentes_revision_animal.dart';
 import '../pantallas/pantalla_decision_administrativa_animal.dart';
 import '../pantallas/pantalla_editar_ficha_animal.dart';
 import '../pantallas/pantalla_reapertura_animal.dart';
@@ -22,6 +23,9 @@ class AccionesRevisionAnimal extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final VoidCallback? alActualizar;
   final bool mostrarAccesoRevision;
+  final bool modoTarjeta;
+  final VoidCallback? alConsultarTarjeta;
+  final List<PopupMenuEntry<VoidCallback>> opcionesAdministrativas;
 
   const AccionesRevisionAnimal({
     super.key,
@@ -29,6 +33,9 @@ class AccionesRevisionAnimal extends StatefulWidget {
     required this.perfil,
     this.alActualizar,
     this.mostrarAccesoRevision = true,
+    this.modoTarjeta = false,
+    this.alConsultarTarjeta,
+    this.opcionesAdministrativas = const [],
   });
 
   @override
@@ -111,7 +118,9 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
       _esAdministrador && !_animal.esDemostracion && _estadoGestionable;
 
   bool get _puedeAbrirRevision =>
-      _esPersonal && !_animal.esDemostracion && _estadoGestionable;
+      _esPersonal &&
+      !_animal.esDemostracion &&
+      (_estadoGestionable || (_animal.activo && _animal.estaPendienteDecision));
 
   bool get _ocupado =>
       _procesando || ServicioRevisionAnimales.operacionEnCurso(_animal.id);
@@ -229,7 +238,7 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
     });
 
     try {
-      if (!animalInicial.tieneRevisionAsignada) {
+      if (_puedeTomar) {
         await ServicioRevisionAnimales.tomarRevision(animalInicial);
       }
 
@@ -574,34 +583,166 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
   // COMPONENTES VISUALES
   // ==================================================
 
-  @override
-  Widget build(BuildContext context) {
-    if (!_esPersonal ||
-        (!_estadoGestionable &&
-            !_puedeEditar &&
-            !_puedeDecidir &&
-            !_puedeReabrir &&
-            !_puedeConsultarHistorial)) {
-      return const SizedBox.shrink();
-    }
+  String get _etiquetaAccesoRevision {
+    if (_puedeDecidir) return 'Tomar decisión';
+    if (_animal.estaPendienteDecision) return 'Consultar revisión';
+    if (_puedeTomar) return 'Iniciar revisión';
+    if (!_esResponsable) return 'Consultar revisión';
+    if (_animal.estaDevuelta) return 'Continuar corrección';
+    return 'Continuar revisión';
+  }
 
-    if (_ocupado) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 19,
-              height: 19,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 10),
-            Text('Procesando...'),
-          ],
-        ),
+  PopupMenuItem<VoidCallback> _opcionTarjeta({
+    required String clave,
+    required String etiqueta,
+    required IconData icono,
+    required VoidCallback accion,
+  }) {
+    return PopupMenuItem<VoidCallback>(
+      key: ValueKey('${clave}_${_animal.id}'),
+      value: accion,
+      child: Row(
+        children: [
+          Icon(icono, size: 20),
+          const SizedBox(width: 12),
+          Flexible(child: Text(etiqueta)),
+        ],
+      ),
+    );
+  }
+
+  /// La bandeja solo abre el espacio de trabajo. Las operaciones de revisión
+  /// permanecen en dicho espacio; las excepciones administrativas van al menú.
+  Widget _construirTarjeta() {
+    if (!_mostrarAcciones || _ocupado) {
+      return TarjetaRevisionAnimal(
+        animal: _animal,
+        idUsuarioActual: widget.perfil.idUsuario,
+        alConsultar: widget.alConsultarTarjeta,
+        acciones: [if (_mostrarAcciones && _ocupado) _indicadorProcesando()],
       );
     }
+
+    final opciones = <PopupMenuEntry<VoidCallback>>[
+      if (_puedeAsignarResponsable)
+        _opcionTarjeta(
+          clave: 'asignar_responsable',
+          etiqueta: _animal.tieneRevisionAsignada
+              ? 'Reasignar responsable'
+              : 'Asignar responsable',
+          icono: Icons.manage_accounts_outlined,
+          accion: _asignarResponsable,
+        ),
+      if (_puedeAsignarse)
+        _opcionTarjeta(
+          clave: 'asignarme_revision',
+          etiqueta: 'Asignarme',
+          icono: Icons.swap_horiz_rounded,
+          accion: _asignarmeRevision,
+        ),
+      if (_puedeLiberar)
+        _opcionTarjeta(
+          clave: 'liberar_revision',
+          etiqueta: 'Liberar revisión',
+          icono: Icons.person_remove_outlined,
+          accion: _liberarRevision,
+        ),
+      if (_puedeReabrir)
+        _opcionTarjeta(
+          clave: 'reabrir_ficha',
+          etiqueta: 'Reabrir ficha',
+          icono: Icons.restart_alt_rounded,
+          accion: _reabrirFicha,
+        ),
+      // Conserva la edición ordinaria de aprobadas hasta revisar su flujo
+      // específico. No se presenta como actividad de revisión.
+      if (!_puedeAbrirRevision && _puedeEditar)
+        _opcionTarjeta(
+          clave: 'editar_ficha',
+          etiqueta: 'Editar ficha aprobada',
+          icono: Icons.edit_outlined,
+          accion: _editarFicha,
+        ),
+      if (!_puedeAbrirRevision && _puedeConsultarHistorial)
+        _opcionTarjeta(
+          clave: 'historial_ficha',
+          etiqueta: 'Historial de la ficha',
+          icono: Icons.history,
+          accion: _abrirHistorialFicha,
+        ),
+      ...widget.opcionesAdministrativas,
+    ];
+
+    return TarjetaRevisionAnimal(
+      animal: _animal,
+      idUsuarioActual: widget.perfil.idUsuario,
+      alConsultar: widget.alConsultarTarjeta,
+      menuContextual: opciones.isEmpty
+          ? null
+          : PopupMenuButton<VoidCallback>(
+              key: ValueKey('opciones_revision_${_animal.id}'),
+              tooltip: 'Más opciones de la ficha',
+              padding: EdgeInsets.zero,
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF7E8D4),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.more_vert, color: Color(0xFF5A240E)),
+              ),
+              onSelected: (accion) {
+                if (mounted && !_ocupado) accion();
+              },
+              itemBuilder: (_) => opciones,
+            ),
+      acciones: [
+        if (_puedeAbrirRevision)
+          FilledButton.icon(
+            key: ValueKey('ver_revision_${_animal.id}'),
+            onPressed: _abrirRevision,
+            icon: const Icon(Icons.assignment_outlined, size: 18),
+            label: Text(_etiquetaAccesoRevision, textAlign: TextAlign.center),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF14563C),
+              foregroundColor: Colors.white,
+            ),
+          ),
+      ],
+    );
+  }
+
+  bool get _mostrarAcciones =>
+      _esPersonal &&
+      (_estadoGestionable ||
+          _puedeEditar ||
+          _puedeDecidir ||
+          _puedeReabrir ||
+          _puedeConsultarHistorial);
+
+  Widget _indicadorProcesando() => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 8),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 19,
+          height: 19,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        SizedBox(width: 10),
+        Text('Procesando...'),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.modoTarjeta) return _construirTarjeta();
+    if (!_mostrarAcciones) return const SizedBox.shrink();
+
+    if (_ocupado) return _indicadorProcesando();
 
     return Wrap(
       spacing: 8,

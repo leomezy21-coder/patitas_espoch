@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/vista_catalogo_animales.dart';
+import 'package:patitas_espoch/pantallas/pantalla_trabajo_revision_animal.dart';
 import 'package:patitas_espoch/servicios/servicio_animales.dart';
 
 import 'soporte/proveedor_animales_memoria.dart';
@@ -46,12 +47,53 @@ AnimalModelo ficha({
 Finder accion(String nombre) =>
     find.byKey(ValueKey('${nombre}_revision_$idFicha'));
 
-Future<void> pulsar(WidgetTester tester, Finder elemento) async {
+Future<void> pulsar(
+  WidgetTester tester,
+  Finder elemento, {
+  bool esperarEstabilidad = true,
+}) async {
   expect(elemento, findsOneWidget);
   await tester.ensureVisible(elemento);
-  await tester.pumpAndSettle();
+  await tester.pump();
   await tester.tap(elemento);
+  if (esperarEstabilidad) {
+    await tester.pumpAndSettle();
+  } else {
+    // El indicador indeterminado sigue activo hasta confirmar o cancelar.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+Finder get menuFicha => find.byKey(ValueKey('opciones_revision_$idFicha'));
+
+Future<void> abrirMenu(WidgetTester tester) => pulsar(tester, menuFicha);
+
+Future<void> cerrarMenu(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
+}
+
+Future<void> pulsarAccion(WidgetTester tester, String nombre) async {
+  await abrirMenu(tester);
+  await pulsar(tester, accion(nombre), esperarEstabilidad: false);
+  expect(dialogo, findsOneWidget);
+}
+
+Future<void> mostrarAccionesTrabajo(WidgetTester tester, Finder accion) async {
+  if (accion.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      accion,
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
+  }
+  await tester.pumpAndSettle();
+  expect(accion, findsOneWidget);
 }
 
 Future<void> seleccionarSeccion(WidgetTester tester, String seccion) async {
@@ -113,13 +155,13 @@ Future<void> confirmarEliminacion(WidgetTester tester) async {
 
   await tester.ensureVisible(motivo);
   await tester.enterText(motivo, 'Registro duplicado de prueba');
-  await tester.pumpAndSettle();
+  await tester.pump();
 
   expect(tester.widget<FilledButton>(confirmar).onPressed, isNull);
 
   await tester.ensureVisible(texto);
   await tester.enterText(texto, 'ELIMINAR');
-  await tester.pumpAndSettle();
+  await tester.pump();
 
   expect(tester.widget<FilledButton>(confirmar).onPressed, isNotNull);
 
@@ -150,7 +192,7 @@ void main() {
   ) async {
     await montar(tester, proveedor, ficha());
 
-    await pulsar(tester, accion('archivar'));
+    await pulsarAccion(tester, 'archivar');
     await pulsar(tester, confirmarArchivado);
 
     expect(proveedor.archivos, 1);
@@ -159,8 +201,10 @@ void main() {
 
     await seleccionarSeccion(tester, 'archivadas');
 
+    await abrirMenu(tester);
     expect(accion('restaurar'), findsOneWidget);
     expect(accion('eliminar'), findsOneWidget);
+    await cerrarMenu(tester);
   });
 
   testWidgets('GFA-02: archiva ficha aprobada', (tester) async {
@@ -171,7 +215,7 @@ void main() {
       seccion: 'aprobadas',
     );
 
-    await pulsar(tester, accion('archivar'));
+    await pulsarAccion(tester, 'archivar');
     await pulsar(tester, confirmarArchivado);
 
     expect(proveedor.archivos, 1);
@@ -182,7 +226,7 @@ void main() {
   testWidgets('GFA-03: cancelar archivado conserva la ficha', (tester) async {
     await montar(tester, proveedor, ficha());
 
-    await pulsar(tester, accion('archivar'));
+    await pulsarAccion(tester, 'archivar');
 
     await pulsar(
       tester,
@@ -191,14 +235,18 @@ void main() {
 
     expect(proveedor.archivos, 0);
     expect(proveedor.animales.single.activo, isTrue);
+    await abrirMenu(tester);
     expect(accion('archivar'), findsOneWidget);
+    await cerrarMenu(tester);
   });
 
   testWidgets('GFA-04: ficha asignada no permite archivado', (tester) async {
     await montar(tester, proveedor, ficha(responsable: idAdministrador));
 
     expect(find.text('Luna GFA'), findsWidgets);
+    await abrirMenu(tester);
     expect(accion('archivar'), findsNothing);
+    await cerrarMenu(tester);
     expect(proveedor.archivos, 0);
   });
 
@@ -211,7 +259,9 @@ void main() {
     );
 
     expect(find.text('Luna GFA'), findsWidgets);
+    await abrirMenu(tester);
     expect(accion('archivar'), findsNothing);
+    await cerrarMenu(tester);
     expect(proveedor.archivos, 0);
   });
 
@@ -223,7 +273,7 @@ void main() {
       seccion: 'archivadas',
     );
 
-    await pulsar(tester, accion('restaurar'));
+    await pulsarAccion(tester, 'restaurar');
 
     await pulsar(
       tester,
@@ -235,7 +285,9 @@ void main() {
 
     await seleccionarSeccion(tester, 'aprobadas');
 
+    await abrirMenu(tester);
     expect(accion('archivar'), findsOneWidget);
+    await cerrarMenu(tester);
   });
 
   testWidgets('GFA-07: ficha rechazada no permite restauracion ordinaria', (
@@ -249,8 +301,10 @@ void main() {
     );
 
     expect(find.text('Luna GFA'), findsWidgets);
+    await abrirMenu(tester);
     expect(accion('restaurar'), findsNothing);
     expect(accion('eliminar'), findsOneWidget);
+    await cerrarMenu(tester);
     expect(proveedor.desarchivos, 0);
   });
 
@@ -264,7 +318,7 @@ void main() {
       seccion: 'archivadas',
     );
 
-    await pulsar(tester, accion('eliminar'));
+    await pulsarAccion(tester, 'eliminar');
     await confirmarEliminacion(tester);
 
     expect(proveedor.eliminaciones, 1);
@@ -282,7 +336,7 @@ void main() {
       seccion: 'rechazadas',
     );
 
-    await pulsar(tester, accion('eliminar'));
+    await pulsarAccion(tester, 'eliminar');
     await confirmarEliminacion(tester);
 
     expect(proveedor.eliminaciones, 1);
@@ -301,7 +355,7 @@ void main() {
       seccion: 'archivadas',
     );
 
-    await pulsar(tester, accion('eliminar'));
+    await pulsarAccion(tester, 'eliminar');
 
     await pulsar(
       tester,
@@ -324,6 +378,7 @@ void main() {
     );
 
     expect(find.text('Luna GFA'), findsWidgets);
+    expect(menuFicha, findsNothing);
     expect(accion('archivar'), findsNothing);
 
     proveedor.animales = [ficha(estado: 'aprobada', activa: false)];
@@ -334,8 +389,10 @@ void main() {
     await seleccionarSeccion(tester, 'archivadas');
 
     expect(find.text('Luna GFA'), findsWidgets);
+    await abrirMenu(tester);
     expect(accion('restaurar'), findsNothing);
     expect(accion('eliminar'), findsNothing);
+    await cerrarMenu(tester);
     expect(proveedor.archivos, 0);
     expect(proveedor.desarchivos, 0);
     expect(proveedor.eliminaciones, 0);
@@ -365,7 +422,7 @@ void main() {
   ) async {
     await montar(tester, proveedor, ficha());
 
-    await pulsar(tester, accion('archivar'));
+    await pulsarAccion(tester, 'archivar');
 
     proveedor.fallar = true;
 
@@ -374,12 +431,13 @@ void main() {
     expect(proveedor.archivos, 1);
     expect(proveedor.animales.single.activo, isTrue);
     expect(find.byType(SnackBar), findsOneWidget);
+    await abrirMenu(tester);
     expect(accion('archivar'), findsOneWidget);
-
     expect(
-      tester.widget<OutlinedButton>(accion('archivar')).onPressed,
-      isNotNull,
+      tester.widget<PopupMenuItem<VoidCallback>>(accion('archivar')).enabled,
+      isTrue,
     );
+    await cerrarMenu(tester);
   });
 
   testWidgets('GFA-14: impide repetir archivado mientras esta en curso', (
@@ -389,7 +447,7 @@ void main() {
 
     await montar(tester, lento, ficha());
 
-    await pulsar(tester, accion('archivar'));
+    await pulsarAccion(tester, 'archivar');
 
     await tester.tap(confirmarArchivado);
     await tester.pump();
@@ -397,11 +455,8 @@ void main() {
 
     expect(lento.solicitudes, 1);
 
-    final boton = accion('archivar');
-
-    if (boton.evaluate().isNotEmpty) {
-      expect(tester.widget<OutlinedButton>(boton).onPressed, isNull);
-    }
+    expect(menuFicha, findsNothing);
+    expect(accion('archivar'), findsNothing);
 
     expect(lento.archivos, 0);
 
@@ -412,5 +467,144 @@ void main() {
     expect(lento.solicitudes, 1);
     expect(lento.archivos, 1);
     expect(lento.animales.single.activo, isFalse);
+  });
+
+  testWidgets('GFA-15: revisión propia usa una tarjeta compacta', (
+    tester,
+  ) async {
+    await montar(
+      tester,
+      proveedor,
+      ficha(estado: 'en_revision', responsable: idAdministrador),
+      rol: RolUsuario.personalAutorizado,
+      seccion: 'enRevision',
+    );
+
+    final acceso = find.byKey(ValueKey('ver_revision_$idFicha'));
+    expect(find.text('Continuar revisión'), findsOneWidget);
+    expect(find.text('Ver ficha'), findsOneWidget);
+    expect(find.text('Editar ficha'), findsNothing);
+    expect(find.text('Verificar físicamente'), findsNothing);
+    expect(find.text('Emitir recomendación'), findsNothing);
+    expect(find.text('Historial de la ficha'), findsNothing);
+
+    final consulta = find.widgetWithText(OutlinedButton, 'Ver ficha');
+    expect(consulta, findsOneWidget);
+    expect(menuFicha, findsOneWidget);
+    expect(
+      tester.getTopLeft(menuFicha).dy,
+      lessThan(tester.getTopLeft(acceso).dy),
+    );
+    expect(
+      tester.getTopLeft(menuFicha).dx,
+      greaterThan(tester.getCenter(acceso).dx),
+    );
+    expect(tester.getSize(menuFicha).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(menuFicha).height, greaterThanOrEqualTo(48));
+    expect(tester.getSize(acceso).width, tester.getSize(consulta).width);
+    expect(tester.getTopLeft(acceso).dx, tester.getTopLeft(consulta).dx);
+    expect(
+      tester.getTopLeft(consulta).dy - tester.getBottomLeft(acceso).dy,
+      greaterThanOrEqualTo(8),
+    );
+
+    await abrirMenu(tester);
+    expect(find.byKey(ValueKey('liberar_revision_$idFicha')), findsOneWidget);
+    expect(find.byKey(ValueKey('asignar_responsable_$idFicha')), findsNothing);
+    expect(accion('archivar'), findsNothing);
+    await cerrarMenu(tester);
+
+    await pulsar(tester, acceso);
+    expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+    await mostrarAccionesTrabajo(
+      tester,
+      find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+    );
+    expect(
+      find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsOneWidget);
+    expect(find.byKey(ValueKey('historial_ficha_$idFicha')), findsOneWidget);
+    expect(proveedor.animales.single.revisionAdministrativa, 'en_revision');
+  });
+
+  testWidgets('GFA-16: decisión administrativa abre el espacio de trabajo', (
+    tester,
+  ) async {
+    await montar(
+      tester,
+      proveedor,
+      ficha(estado: 'pendiente_decision'),
+      seccion: 'pendientesDecision',
+    );
+
+    final acceso = find.byKey(ValueKey('ver_revision_$idFicha'));
+    expect(find.text('Tomar decisión'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('decision_administrativa_$idFicha')),
+      findsNothing,
+    );
+    await pulsar(tester, acceso);
+    expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+    await mostrarAccionesTrabajo(
+      tester,
+      find.byKey(ValueKey('decision_administrativa_$idFicha')),
+    );
+    expect(
+      proveedor.animales.single.revisionAdministrativa,
+      'pendiente_decision',
+    );
+    expect(proveedor.animales.single.tieneRevisionAsignada, isFalse);
+  });
+
+  testWidgets('GFA-17: personal consulta decisión sin permiso para decidir', (
+    tester,
+  ) async {
+    await montar(
+      tester,
+      proveedor,
+      ficha(estado: 'pendiente_decision', responsable: idAdministrador),
+      rol: RolUsuario.personalAutorizado,
+      seccion: 'pendientesDecision',
+    );
+
+    expect(find.text('Consultar revisión'), findsOneWidget);
+    await pulsar(tester, find.byKey(ValueKey('ver_revision_$idFicha')));
+    expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+    await mostrarAccionesTrabajo(
+      tester,
+      find.byKey(ValueKey('historial_ficha_$idFicha')),
+    );
+    expect(
+      find.byKey(ValueKey('decision_administrativa_$idFicha')),
+      findsNothing,
+    );
+    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+    expect(
+      proveedor.animales.single.revisionAdministrativa,
+      'pendiente_decision',
+    );
+  });
+
+  testWidgets('GFA-18: ficha devuelta conserva el acceso a la corrección', (
+    tester,
+  ) async {
+    await montar(
+      tester,
+      proveedor,
+      ficha(estado: 'devuelta', responsable: idAdministrador),
+      rol: RolUsuario.personalAutorizado,
+      seccion: 'devueltas',
+    );
+
+    expect(find.text('Continuar corrección'), findsOneWidget);
+    await pulsar(tester, find.byKey(ValueKey('ver_revision_$idFicha')));
+    expect(find.byType(PantallaTrabajoRevisionAnimal), findsOneWidget);
+    await mostrarAccionesTrabajo(
+      tester,
+      find.byKey(ValueKey('editar_ficha_$idFicha')),
+    );
+    expect(proveedor.animales.single.revisionAdministrativa, 'devuelta');
   });
 }

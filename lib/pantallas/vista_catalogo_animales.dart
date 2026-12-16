@@ -1389,49 +1389,44 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
   Widget _construirTarjeta(AnimalModelo animal) {
     if (_estiloRevision) {
+      if (widget.perfil != null && !_gestionEnCurso) {
+        return AccionesRevisionAnimal(
+          key: ValueKey(
+            'acciones_revision_${animal.id}_${widget.perfil!.idUsuario}_${widget.perfil!.rolActivo}',
+          ),
+          animal: animal,
+          perfil: widget.perfil!,
+          modoTarjeta: true,
+          alConsultarTarjeta: () => _abrirFicha(animal),
+          opcionesAdministrativas: [
+            if (_puedeArchivarDesdeCatalogo(animal))
+              PopupMenuItem<VoidCallback>(
+                key: ValueKey('archivar_revision_${animal.id}'),
+                enabled: !_cargando,
+                value: () => _archivarDesdeCatalogo(animal),
+                child: const Text('Archivar ficha'),
+              ),
+            if (_puedeDesarchivarDesdeCatalogo(animal))
+              PopupMenuItem<VoidCallback>(
+                key: ValueKey('restaurar_revision_${animal.id}'),
+                enabled: !_cargando,
+                value: () => _desarchivarDesdeCatalogo(animal),
+                child: const Text('Restaurar ficha'),
+              ),
+            if (_puedeEliminarDesdeCatalogo(animal))
+              PopupMenuItem<VoidCallback>(
+                key: ValueKey('eliminar_revision_${animal.id}'),
+                enabled: !_cargando,
+                value: () => _eliminarDesdeCatalogo(animal),
+                child: const Text('Eliminar ficha'),
+              ),
+          ],
+        );
+      }
       return TarjetaRevisionAnimal(
         animal: animal,
         idUsuarioActual: widget.perfil?.idUsuario,
-        acciones: [
-          if (widget.perfil != null && !_gestionEnCurso)
-            AccionesRevisionAnimal(
-              key: ValueKey(
-                'acciones_revision_${animal.id}_${widget.perfil!.idUsuario}_${widget.perfil!.rolActivo}',
-              ),
-              animal: animal,
-              perfil: widget.perfil!,
-            ),
-          if (_puedeArchivarDesdeCatalogo(animal))
-            OutlinedButton.icon(
-              key: ValueKey('archivar_revision_${animal.id}'),
-              onPressed: _gestionEnCurso || _cargando
-                  ? null
-                  : () => _archivarDesdeCatalogo(animal),
-              icon: const Icon(Icons.archive_outlined),
-              label: const Text('Archivar ficha'),
-            ),
-          if (_puedeDesarchivarDesdeCatalogo(animal))
-            OutlinedButton.icon(
-              key: ValueKey('restaurar_revision_${animal.id}'),
-              onPressed: _gestionEnCurso || _cargando
-                  ? null
-                  : () => _desarchivarDesdeCatalogo(animal),
-              icon: const Icon(Icons.unarchive_outlined),
-              label: const Text('Restaurar ficha'),
-            ),
-          if (_puedeEliminarDesdeCatalogo(animal))
-            OutlinedButton.icon(
-              key: ValueKey('eliminar_revision_${animal.id}'),
-              onPressed: _gestionEnCurso || _cargando
-                  ? null
-                  : () => _eliminarDesdeCatalogo(animal),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Eliminar ficha'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red.shade700,
-              ),
-            ),
-        ],
+        procesando: _gestionEnCurso,
         alConsultar: _gestionEnCurso ? null : () => _abrirFicha(animal),
       );
     }

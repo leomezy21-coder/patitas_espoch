@@ -75,8 +75,14 @@ class EstadoEvaluacionGestion extends StatelessWidget {
 class IdentidadGestionAnimal extends StatelessWidget {
   final AnimalModelo animal;
   final Widget? detalle;
+  final Widget? accionSuperior;
 
-  const IdentidadGestionAnimal({super.key, required this.animal, this.detalle});
+  const IdentidadGestionAnimal({
+    super.key,
+    required this.animal,
+    this.detalle,
+    this.accionSuperior,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +98,9 @@ class IdentidadGestionAnimal extends StatelessWidget {
         border: Border.all(color: const Color(0xFFEBD2B0)),
       ),
       child: Row(
+        crossAxisAlignment: accionSuperior == null
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 54,
@@ -125,6 +134,10 @@ class IdentidadGestionAnimal extends StatelessWidget {
               ],
             ),
           ),
+          if (accionSuperior != null) ...[
+            const SizedBox(width: 8),
+            accionSuperior!,
+          ],
         ],
       ),
     );

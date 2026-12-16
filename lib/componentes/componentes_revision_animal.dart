@@ -261,6 +261,7 @@ class TarjetaRevisionAnimal extends StatelessWidget {
   final String? nombreResponsable;
   final VoidCallback? alConsultar;
   final List<Widget> acciones;
+  final Widget? menuContextual;
   final bool procesando;
 
   const TarjetaRevisionAnimal({
@@ -270,6 +271,7 @@ class TarjetaRevisionAnimal extends StatelessWidget {
     this.nombreResponsable,
     this.alConsultar,
     this.acciones = const [],
+    this.menuContextual,
     this.procesando = false,
   });
 
@@ -297,6 +299,7 @@ class TarjetaRevisionAnimal extends StatelessWidget {
           IdentidadGestionAnimal(
             animal: animal,
             detalle: InsigniaRevisionAnimal(animal: animal),
+            accionSuperior: procesando ? null : menuContextual,
           ),
           const SizedBox(height: 12),
 
@@ -325,8 +328,6 @@ class TarjetaRevisionAnimal extends StatelessWidget {
           ],
 
           const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
 
           if (procesando)
             const Padding(
@@ -334,17 +335,18 @@ class TarjetaRevisionAnimal extends StatelessWidget {
               child: LinearProgressIndicator(),
             )
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ...acciones,
+                if (alConsultar != null && acciones.isNotEmpty)
+                  const SizedBox(height: 8),
                 if (alConsultar != null)
                   OutlinedButton.icon(
                     onPressed: alConsultar,
                     icon: const Icon(Icons.visibility_outlined, size: 18),
                     label: const Text('Ver ficha'),
                   ),
-                ...acciones,
               ],
             ),
         ],
