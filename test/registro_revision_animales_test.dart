@@ -733,7 +733,7 @@ void main() {
     },
   );
   testWidgets(
-    'Fichas pendientes de personal_autorizado oculta animal Seguro y conserva catalogo/admin',
+    'Datos de salud pendientes excluyen animal Seguro y revision permite consultar aprobadas',
     (tester) async {
       final animalSeguro = AnimalModelo.desdeSupabase({
         'id_animal': 'seguro-1',
@@ -776,22 +776,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Fichas pendientes'), findsOneWidget);
+      expect(find.text('Datos de salud por completar'), findsOneWidget);
       expect(
         find.text('No hay fichas pendientes por completar'),
         findsOneWidget,
       );
       expect(find.text('Luna'), findsNothing);
 
-      // El catalogo general y la revision del administrador conservan el animal Seguro.
+      // La revision unificada no muestra aprobadas por atender.
       await tester.pumpWidget(
-        const MaterialApp(home: PantallaReportesAnimales(perfil: perfilAdmin)),
+        const MaterialApp(
+          home: PantallaReportesAnimales(
+            perfil: perfilAdmin,
+            iniciarPorAtender: true,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Revisión de animales'), findsOneWidget);
-
-      // La seccion inicial contiene registros pendientes.
+      expect(find.text('Revisión de fichas'), findsOneWidget);
+      expect(find.text('No tienes fichas por atender.'), findsOneWidget);
       expect(find.text('Luna'), findsNothing);
+
+      final porEstado = find.widgetWithText(ChoiceChip, 'Por estado');
+      await tester.ensureVisible(porEstado);
+      await tester.tap(porEstado);
+      await tester.pumpAndSettle();
 
       final aprobadas = find.byKey(
         const ValueKey('revision_seccion_aprobadas'),
@@ -886,22 +895,23 @@ void main() {
       await tester.pumpAndSettle();
 
       final tarjetaAdmin = find.byKey(
-        const ValueKey('tarjeta_admin_fichas_pendientes'),
+        const ValueKey('tarjeta_admin_revision_fichas'),
+      );
+      expect(
+        find.descendant(of: tarjetaAdmin, matching: find.text('0')),
+        findsOneWidget,
       );
       await tester.ensureVisible(tarjetaAdmin);
       await tester.tap(tarjetaAdmin);
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('revision_seccion_pendientes')),
-        findsOneWidget,
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Por atender'))
+            .selected,
+        isTrue,
       );
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == 'EstadoVacioRevision',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('No tienes fichas por atender.'), findsOneWidget);
       expect(find.text('Prueba de registro'), findsNothing);
       expect(find.text('Canelo'), findsNothing);
 
@@ -911,14 +921,22 @@ void main() {
       // 2. Cuando existe un registro basico pendiente de revision administrativa,
       //    aparece ese registro, consultar no lo modifica y una aprobacion confirmada lo retira del listado.
       proveedor.animales = [registroAprobadoSeguro, registroPendienteRevision];
+      ServicioAnimales.notificarCambio();
+      await tester.pumpAndSettle();
 
+      expect(
+        find.descendant(of: tarjetaAdmin, matching: find.text('1')),
+        findsOneWidget,
+      );
       await tester.ensureVisible(tarjetaAdmin);
       await tester.tap(tarjetaAdmin);
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('revision_seccion_pendientes')),
-        findsOneWidget,
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Por atender'))
+            .selected,
+        isTrue,
       );
       expect(find.text('Prueba de registro'), findsNothing);
       expect(find.text('Michi'), findsOneWidget);
@@ -960,8 +978,10 @@ void main() {
 
       // Consultar y volver conserva el registro pendiente.
       expect(
-        find.byKey(const ValueKey('revision_seccion_pendientes')),
-        findsOneWidget,
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Por atender'))
+            .selected,
+        isTrue,
       );
       expect(find.text('Michi'), findsOneWidget);
 
@@ -986,14 +1006,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('revision_seccion_pendientes')),
-        findsOneWidget,
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Por atender'))
+            .selected,
+        isTrue,
       );
       expect(find.text('Michi'), findsNothing);
+      expect(find.text('No tienes fichas por atender.'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(
-        find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == 'EstadoVacioRevision',
-        ),
+        find.descendant(of: tarjetaAdmin, matching: find.text('0')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

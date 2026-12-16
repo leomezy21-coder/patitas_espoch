@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/avistamientos_recientes.dart';
-import '../componentes/componentes_animales_patitas.dart';
-import '../componentes/componentes_revision_animal.dart';
+import '../modelos/atencion_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/incidencia_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
@@ -12,7 +11,6 @@ import '../servicios/servicio_incidencias.dart';
 import '../tema/tema_patitas.dart';
 import 'pantalla_asignacion_roles.dart';
 import 'pantalla_escanear_qr.dart';
-import 'pantalla_ficha_animal.dart';
 import 'pantalla_gestion_incidencias.dart';
 import 'pantalla_proximas_vacunas.dart';
 import 'pantalla_reevaluaciones_comportamiento.dart';
@@ -20,22 +18,11 @@ import 'pantalla_registro_animal.dart';
 import 'pantalla_registro_avistamiento.dart';
 import 'pantalla_registro_incidencia.dart';
 import 'pantalla_reportes_animales.dart';
-import 'vista_catalogo_animales.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Vista principal de inicio posterior a la autenticacion.
-/// - Para `usuario_general`, conserva el inicio comunitario existente.
-/// - Para `personal_autorizado`, presenta el panel de inicio especifico de su rol
-///   segun el diseno de Figma ("Completa la informacion para proteger a nuestros animalitos",
-///   tarjeta de fichas pendientes conectada a `ServicioAnimales`, funciones pendientes
-///   marcadas deshabilitadas como "Proximamente" sin inventar contadores, y listado real
-///   de "Animales por completar"), conservando ademas los accesos comunitarios.
-/// - Para `administrador`, presenta el panel de inicio especifico de su rol segun el
-///   diseno de Figma ("Administra la informacion para cuidar a nuestros animalitos",
-///   bloques "Administrador", "Personal autorizado" y "Usuario"), conectando los accesos
-///   con funcionalidad real y dejando deshabilitados como "Proximamente" los que aun no
-///   existen, respetando que el administrador no realiza validaciones clinicas.
+/// Inicio comunitario y paneles de gestión según el rol activo.
+/// Los accesos de revisión comparten un único contador de fichas por atender.
 class VistaInicioComunidad extends StatelessWidget {
   final PerfilUsuarioModelo perfil;
   final int avatarId;
@@ -123,6 +110,7 @@ class VistaInicioComunidad extends StatelessWidget {
 
               if (esAdministrador) ...[
                 _PanelInicioAdministrador(
+                  key: ValueKey('inicio_admin_${perfil.idUsuario}'),
                   perfil: perfil,
                   alRevisarPerfil: alRevisarPerfil,
                   alAbrirMapa: alAbrirMapa,
@@ -138,11 +126,13 @@ class VistaInicioComunidad extends StatelessWidget {
                     compacto: true,
                   ),
                 ),
+                const SizedBox(height: 18),
+                _construirSeccionUltimosAvistamientos(),
               ] else ...[
                 if (esPersonalAutorizado) ...[
                   _PanelInicioPersonalAutorizado(
+                    key: ValueKey('inicio_pa_${perfil.idUsuario}'),
                     perfil: perfil,
-                    alAbrirCatalogo: alAbrirCatalogo,
                   ),
                   const SizedBox(height: 18),
                 ] else ...[
@@ -712,21 +702,11 @@ class VistaInicioComunidad extends StatelessWidget {
   );
 }
 
-/// Panel de inicio especifico para `personal_autorizado` basado en la lamina de Figma.
-/// Consulta el catalogo real mediante `ServicioAnimales.proveedor.listar()`:
-/// - Calcula unicamente con datos reales las fichas con vacunacion o comportamiento
-///   pendiente ("Fichas pendientes") y los animales con comportamiento pendiente de
-///   validar ("Reevaluaciones"). Nunca inventa contadores ni registros.
-/// - Muestra deshabilitadas como "Proximamente" las tarjetas de "Incidencias activas"
-///   y "Proximas vacunas" hasta que sus modulos esten implementados.
+/// Panel compacto de personal autorizado, conectado al catálogo real.
 class _PanelInicioPersonalAutorizado extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
-  final VoidCallback alAbrirCatalogo;
 
-  const _PanelInicioPersonalAutorizado({
-    required this.perfil,
-    required this.alAbrirCatalogo,
-  });
+  const _PanelInicioPersonalAutorizado({super.key, required this.perfil});
 
   @override
   State<_PanelInicioPersonalAutorizado> createState() =>
@@ -741,7 +721,6 @@ class _PanelInicioPersonalAutorizadoEstado
   List<AnimalModelo> _animales = const [];
   bool _cargando = false;
   bool _consultaExitosa = false;
-  String? _error;
   int _idConsulta = 0;
 
   int? _incidenciasActivas;
@@ -789,7 +768,7 @@ class _PanelInicioPersonalAutorizadoEstado
         _reevaluacionesAbiertas = totalAbiertas;
         _cargandoReevaluaciones = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted || consultaActual != _idConsultaReevaluaciones) {
         return;
       }
@@ -831,7 +810,6 @@ class _PanelInicioPersonalAutorizadoEstado
     final consultaActual = ++_idConsulta;
     setState(() {
       _cargando = true;
-      _error = null;
     });
     try {
       final lista = await ServicioAnimales.proveedor.listar();
@@ -841,52 +819,32 @@ class _PanelInicioPersonalAutorizadoEstado
         _consultaExitosa = true;
         _cargando = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted || consultaActual != _idConsulta) return;
       setState(() {
         _animales = const [];
         _consultaExitosa = false;
         _cargando = false;
-        _error = ServicioAnimales.mensajeError(error);
       });
     }
   }
-
-  /// Animales activos que requieren completar evaluacion de vacunacion o comportamiento.
-  List<AnimalModelo> get _fichasPendientes => _animales
-      .where(VistaCatalogoAnimales.esFichaPendientePersonalAutorizado)
-      .toList();
 
   /// Dosis pendientes de vacunación (hoy, próximas o atrasadas) asociadas a animales activos.
   List<DosisVacunaPendiente> get _dosisVacunasPendientes =>
       DosisVacunaPendiente.extraerDeAnimales(_animales);
 
-  Future<void> _abrirSeccionRevision(SeccionRevisionAnimal seccion) async {
+  Future<void> _abrirSeccionRevision() async {
     if (!widget.perfil.activo) return;
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PantallaReportesAnimales(
           perfil: widget.perfil,
-          seccionInicialRevision: seccion,
+          iniciarPorAtender: true,
         ),
       ),
     );
 
-    if (mounted) {
-      _cargarAnimales();
-    }
-  }
-
-  Future<void> _abrirListadoRevision() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => PantallaReportesAnimales(
-          perfil: widget.perfil,
-          soloFichasPendientesSalud: true,
-        ),
-      ),
-    );
     if (mounted) {
       _cargarAnimales();
     }
@@ -934,62 +892,29 @@ class _PanelInicioPersonalAutorizadoEstado
     }
   }
 
-  Future<void> _abrirFichaAnimal(AnimalModelo animal) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) =>
-            PantallaFichaAnimal(animal: animal, perfil: widget.perfil),
-      ),
-    );
-    if (mounted) {
-      _cargarAnimales();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final fichasPendientes = _fichasPendientes;
-
     return Column(
       key: const ValueKey('panel_inicio_personal_autorizado'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Banner ilustrado de Personal Autorizado
-        _construirBannerIlustrado(),
-        const SizedBox(height: 16),
-
         _AccesosRevisionInicio(
           perfil: widget.perfil,
           animales: _consultaExitosa ? _animales : null,
           cargando: _cargando,
-          alAbrirSeccion: _abrirSeccionRevision,
+          alAbrir: _abrirSeccionRevision,
         ),
-        const SizedBox(height: 16),
-
-        // Evaluaciones de salud y servicios del campus.
-        _TarjetaResumenPersonalAutorizado(
-          key: const ValueKey('tarjeta_pa_fichas_pendientes'),
-          titulo: 'Fichas pendientes',
-          subtitulo: 'Datos iniciales por completar',
-          icono: Icons.assignment_turned_in_outlined,
-          colorFondoIcono: const Color(0xFFFBE29D),
-          colorIcono: const Color(0xFF4E2509),
-          contadorReal: _consultaExitosa ? fichasPendientes.length : null,
-          cargando: _cargando,
-          habilitada: true,
-          alPresionar: _abrirListadoRevision,
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _TarjetaResumenPersonalAutorizado(
           key: const ValueKey('tarjeta_pa_incidencias_activas'),
           titulo: 'Incidencias activas',
           subtitulo: 'Reportes por atender',
           icono: Icons.warning_amber_rounded,
           colorFondoIcono: const Color(0xFFBCE3F5),
-          colorIcono: const Color(0xFF4E2509),
+          colorIcono: const Color(0xFF15588D),
           contadorReal: _incidenciasActivas,
           cargando: _cargandoIncidencias,
-          habilitada: true,
+          habilitada: widget.perfil.activo,
           alPresionar: _abrirGestionIncidencias,
         ),
         const SizedBox(height: 12),
@@ -999,12 +924,12 @@ class _PanelInicioPersonalAutorizadoEstado
           subtitulo: 'Vacunaciones por realizar',
           icono: Icons.vaccines_outlined,
           colorFondoIcono: const Color(0xFFCBEBCB),
-          colorIcono: const Color(0xFF4E2509),
+          colorIcono: TemaPatitas.colorVerdeOscuro,
           contadorReal: _consultaExitosa
               ? _dosisVacunasPendientes.length
               : null,
           cargando: _cargando,
-          habilitada: true,
+          habilitada: widget.perfil.activo,
           alPresionar: _abrirProximasVacunas,
         ),
         const SizedBox(height: 12),
@@ -1017,230 +942,15 @@ class _PanelInicioPersonalAutorizadoEstado
           icono: Icons.pets_rounded,
           colorFondoIcono: const Color(0xFFFAD0A2),
           colorIcono: const Color(0xFF4E2509),
-          habilitada: true,
+          habilitada: widget.perfil.activo,
           alPresionar: _abrirReevaluaciones,
         ),
-        const SizedBox(height: 18),
-
-        // 3. Seccion "Animales por completar" con datos reales
-        _construirSeccionAnimalesPorCompletar(fichasPendientes),
       ],
-    );
-  }
-
-  Widget _construirBannerIlustrado() {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF6E6),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Stack(
-          alignment: Alignment.centerLeft,
-          children: [
-            Image.asset(
-              'assets/imagenes/ilustracion_inicio_personal_autorizado.png',
-              fit: BoxFit.contain,
-              errorBuilder: (contexto, error, traza) => Container(
-                padding: const EdgeInsets.all(20),
-                color: const Color(0xFFFFF6E6),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.medical_services_rounded,
-                      size: 40,
-                      color: TemaPatitas.colorNaranjaPrimario,
-                    ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Completa la información para proteger a nuestros animalitos.',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: TemaPatitas.colorMarronOscuro,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Semantics(
-              label: 'Completa la información para proteger a nuestros animalitos.',
-              child: const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _construirSeccionAnimalesPorCompletar(
-    List<AnimalModelo> fichasPendientes,
-  ) {
-    final visibles = fichasPendientes.take(3).toList();
-
-    return Container(
-      key: const ValueKey('seccion_pa_animales_por_completar'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDF8EE),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEBD9C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Animales por completar',
-                  style: TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w900,
-                    color: TemaPatitas.colorMarronOscuro,
-                  ),
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('ver_todos_animales_por_completar'),
-                onPressed: _abrirListadoRevision,
-                style: TextButton.styleFrom(
-                  foregroundColor: TemaPatitas.colorVerdeEsmeralda,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Ver todos',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(width: 2),
-                    Icon(Icons.chevron_right_rounded, size: 18),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_cargando && !_consultaExitosa)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                ),
-              ),
-            )
-          else if (!_consultaExitosa)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFEADBC8)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.info_outline_rounded,
-                    color: TemaPatitas.colorTextoSecundario,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _error ?? 'No se pudieron consultar las fichas pendientes en este momento.',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: TemaPatitas.colorTextoSecundario,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _cargarAnimales,
-                    child: const Text('Reintentar'),
-                  ),
-                ],
-              ),
-            )
-          else if (visibles.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFEADBC8)),
-              ),
-              child: const Text(
-                'No hay fichas pendientes por completar',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: TemaPatitas.colorTextoSecundario,
-                ),
-              ),
-            )
-          else
-            for (var i = 0; i < visibles.length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              _FilaAnimalPorCompletar(
-                animal: visibles[i],
-                alPresionar: () => _abrirFichaAnimal(visibles[i]),
-              ),
-            ],
-        ],
-      ),
     );
   }
 }
 
-/// Panel de inicio especifico para `administrador` segun la lamina de Figma.
-/// - Muestra el banner "Administra la informacion para cuidar a nuestros animalitos."
-/// - Agrupa los bloques "Administrador", "Personal autorizado" y "Usuario".
-/// - Conecta unicamente los accesos con funcionalidad real existente:
-///   - "Fichas pendientes" -> `PantallaReportesAnimales(perfil: perfil, soloRegistrosPendientesRevision: true)`
-///     ("Registros pendientes"), mostrando unicamente los registros basicos pendientes de
-///     revision administrativa y respetando que el administrador no realiza validaciones clinicas.
-///   - "Incidencias activas" -> `PantallaGestionIncidencias(perfil: perfil, soloActivasInicial: true)`,
-///     mostrando el contador real de incidencias en estado `reportada` o `en_atencion`.
-///   - "Reportar avistamiento" -> `PantallaRegistroAvistamiento`.
-///   - "Reportar incidencia" -> `PantallaRegistroIncidencia`.
-///   - "Escanear QR" -> `PantallaEscanearQr`.
-///   - "Ver mapa de animales" -> pestana del mapa del campus.
-///   - "Agregar otro animalito" -> `PantallaRegistroAnimal` (datos basicos).
-/// - "Asignacion de roles" abre PantallaAsignacionRoles con autorizacion en servidor.
-/// - Deja deshabilitados como "Proximamente" y sin datos inventados:
-///   - "Proximas vacunas"
-///   - "Reevaluaciones"
+/// Panel administrativo: conserva la gestión de roles y los accesos comunitarios.
 class _PanelInicioAdministrador extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final Future<void> Function()? alRevisarPerfil;
@@ -1251,6 +961,7 @@ class _PanelInicioAdministrador extends StatefulWidget {
   final Widget tarjetaAgregarAnimal;
 
   const _PanelInicioAdministrador({
+    super.key,
     required this.perfil,
     this.alRevisarPerfil,
     required this.alAbrirMapa,
@@ -1370,13 +1081,13 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
     }
   }
 
-  Future<void> _abrirRevisionAnimales(SeccionRevisionAnimal seccion) async {
+  Future<void> _abrirRevisionAnimales() async {
     if (!widget.perfil.activo) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PantallaReportesAnimales(
           perfil: widget.perfil,
-          seccionInicialRevision: seccion,
+          iniciarPorAtender: true,
         ),
       ),
     );
@@ -1431,70 +1142,12 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
       key: const ValueKey('panel_inicio_administrador'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Banner ilustrado de Administrador
-        _construirBannerIlustradoAdministrador(),
-        const SizedBox(height: 16),
-
-        // 2. Bloque "Administrador"
+        _construirBloquePersonalAutorizado(context),
+        const SizedBox(height: 18),
+        _construirBloqueUsuario(),
+        const SizedBox(height: 18),
         _construirBloqueAdministrador(context),
-        const SizedBox(height: 16),
-
-        // 3. Bloques "Personal autorizado" y "Usuario":
-        //    - En pantallas estrechas (< 640 px o con texto ampliado) se colocan uno debajo del otro.
-        //    - Solo se conservan dos columnas cuando existe espacio suficiente para mostrar todos los textos completos.
-        LayoutBuilder(
-          builder: (contexto, limites) {
-            final escalaTexto = MediaQuery.textScalerOf(contexto).scale(1);
-            final usarDosColumnas =
-                limites.maxWidth >= 640 && escalaTexto <= 1.15;
-            final bloquePersonal = _construirBloquePersonalAutorizado(contexto);
-            final bloqueUsuario = _construirBloqueUsuario();
-
-            if (usarDosColumnas) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: bloquePersonal),
-                  const SizedBox(width: 14),
-                  Expanded(child: bloqueUsuario),
-                ],
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                bloquePersonal,
-                const SizedBox(height: 16),
-                bloqueUsuario,
-              ],
-            );
-          },
-        ),
       ],
-    );
-  }
-
-  Widget _construirBannerIlustradoAdministrador() {
-    return Semantics(
-      label: 'Administra la información para cuidar a nuestros animalitos.',
-      image: true,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 120, maxWidth: 520),
-          child: Image.asset(
-            'assets/imagenes/administrador/banner_inicio_administrador.png',
-            key: const ValueKey('banner_inicio_administrador'),
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
-            errorBuilder: (_, error, traza) => const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Administra la información para cuidar a nuestros animalitos.',
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -1620,344 +1273,201 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
   }
 
   Widget _construirBloquePersonalAutorizado(BuildContext context) {
-    return Container(
+    return Column(
       key: const ValueKey('seccion_admin_personal_autorizado'),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6E7CE),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEBD9C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Gestión del campus',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w900,
-              color: TemaPatitas.colorMarronOscuro,
-            ),
-          ),
-          const SizedBox(height: 10),
-          _AccesosRevisionInicio(
-            perfil: widget.perfil,
-            animales: _animalesRevision,
-            cargando: _cargandoAnimales,
-            alAbrirSeccion: _abrirRevisionAnimales,
-          ),
-          const SizedBox(height: 10),
-          _TarjetaResumenPersonalAutorizado(
-            key: const ValueKey('tarjeta_admin_incidencias_activas'),
-            titulo: 'Incidencias activas',
-            subtitulo: 'Reportes por atender',
-            icono: Icons.warning_amber_rounded,
-            colorFondoIcono: const Color(0xFFBCE3F5),
-            colorIcono: const Color(0xFF4E2509),
-            contadorReal: _incidenciasActivas,
-            cargando: _cargandoIncidencias,
-            habilitada: true,
-            permitirCrecimientoVertical: true,
-            alPresionar: () => _abrirGestionIncidencias(context),
-          ),
-          const SizedBox(height: 10),
-          _TarjetaResumenPersonalAutorizado(
-            key: const ValueKey('tarjeta_admin_proximas_vacunas'),
-            titulo: 'Próximas vacunas',
-            subtitulo: 'Vacunaciones por realizar',
-            icono: Icons.vaccines_outlined,
-            colorFondoIcono: const Color(0xFFCBEBCB),
-            colorIcono: const Color(0xFF4E2509),
-            contadorReal: _proximasVacunas,
-            cargando: _cargandoAnimales,
-            habilitada: true,
-            permitirCrecimientoVertical: true,
-            alPresionar: () => _abrirProximasVacunas(context),
-          ),
-          const SizedBox(height: 10),
-          _TarjetaResumenPersonalAutorizado(
-            key: const ValueKey('tarjeta_admin_reevaluaciones'),
-            titulo: 'Reevaluaciones',
-            subtitulo: 'Comportamiento por revisar',
-            icono: Icons.pets_rounded,
-            colorFondoIcono: const Color(0xFFFAD0A2),
-            colorIcono: const Color(0xFF4E2509),
-            contadorReal: _reevaluacionesAbiertas,
-            cargando: _cargandoReevaluaciones,
-            habilitada: true,
-            permitirCrecimientoVertical: true,
-            alPresionar: () => _abrirReevaluaciones(context),
-          ),
-        ],
-      ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _AccesosRevisionInicio(
+          perfil: widget.perfil,
+          animales: _animalesRevision,
+          cargando: _cargandoAnimales,
+          alAbrir: _abrirRevisionAnimales,
+        ),
+        const SizedBox(height: 10),
+        _TarjetaResumenPersonalAutorizado(
+          key: const ValueKey('tarjeta_admin_incidencias_activas'),
+          titulo: 'Incidencias activas',
+          subtitulo: 'Reportes por atender',
+          icono: Icons.warning_amber_rounded,
+          colorFondoIcono: const Color(0xFFBCE3F5),
+          colorIcono: const Color(0xFF15588D),
+          contadorReal: _incidenciasActivas,
+          cargando: _cargandoIncidencias,
+          habilitada: widget.perfil.activo,
+          permitirCrecimientoVertical: true,
+          alPresionar: () => _abrirGestionIncidencias(context),
+        ),
+        const SizedBox(height: 10),
+        _TarjetaResumenPersonalAutorizado(
+          key: const ValueKey('tarjeta_admin_proximas_vacunas'),
+          titulo: 'Próximas vacunas',
+          subtitulo: 'Vacunaciones por realizar',
+          icono: Icons.vaccines_outlined,
+          colorFondoIcono: const Color(0xFFCBEBCB),
+          colorIcono: TemaPatitas.colorVerdeOscuro,
+          contadorReal: _proximasVacunas,
+          cargando: _cargandoAnimales,
+          habilitada: widget.perfil.activo,
+          permitirCrecimientoVertical: true,
+          alPresionar: () => _abrirProximasVacunas(context),
+        ),
+        const SizedBox(height: 10),
+        _TarjetaResumenPersonalAutorizado(
+          key: const ValueKey('tarjeta_admin_reevaluaciones'),
+          titulo: 'Reevaluaciones',
+          subtitulo: 'Comportamiento por revisar',
+          icono: Icons.pets_rounded,
+          colorFondoIcono: const Color(0xFFFAD0A2),
+          colorIcono: const Color(0xFF4E2509),
+          contadorReal: _reevaluacionesAbiertas,
+          cargando: _cargandoReevaluaciones,
+          habilitada: widget.perfil.activo,
+          permitirCrecimientoVertical: true,
+          alPresionar: () => _abrirReevaluaciones(context),
+        ),
+      ],
     );
   }
 
   Widget _construirBloqueUsuario() {
-    return Container(
-      key: const ValueKey('seccion_admin_usuario'),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFBDCEB2),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFA7BC9A), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
+    final accesos = <Widget>[
+      _BotonAccesoRapidoInicio(
+        key: const ValueKey('boton_admin_reportar_avistamiento'),
+        etiqueta: 'Reportar\navistamiento',
+        icono: Icons.pets_rounded,
+        colorFondoTarjeta: const Color(0xFFE4F7EC),
+        colorBordeTarjeta: const Color(0xFFC2EAD2),
+        colorFondoIcono: const Color(0xFFC7EED8),
+        colorIcono: const Color(0xFF0A6847),
+        colorTexto: const Color(0xFF094230),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: widget.alAbrirRegistroAvistamiento,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2),
-            child: Text(
-              'Usuario',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                color: TemaPatitas.colorMarronOscuro,
+      _BotonAccesoRapidoInicio(
+        key: const ValueKey('boton_admin_reportar_incidencia'),
+        etiqueta: 'Reportar\nincidencia',
+        icono: Icons.medical_services_rounded,
+        colorFondoTarjeta: const Color(0xFFFEEBD0),
+        colorBordeTarjeta: const Color(0xFFF9D5A2),
+        colorFondoIcono: const Color(0xFFFDD8A4),
+        colorIcono: TemaPatitas.colorNaranjaPrimario,
+        colorTexto: TemaPatitas.colorMarronOscuro,
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: widget.alAbrirRegistroIncidencia,
+      ),
+      _BotonAccesoRapidoInicio(
+        key: const ValueKey('boton_admin_ver_mapa'),
+        etiqueta: 'Ver mapa\nde animales',
+        icono: Icons.location_on_rounded,
+        colorFondoTarjeta: const Color(0xFFDFF2FE),
+        colorBordeTarjeta: const Color(0xFFBBE1FA),
+        colorFondoIcono: const Color(0xFFC2E5FC),
+        colorIcono: const Color(0xFF0277BD),
+        colorTexto: const Color(0xFF0B3954),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: widget.alAbrirMapa,
+      ),
+      _BotonAccesoRapidoInicio(
+        key: const ValueKey('boton_admin_escanear_qr'),
+        etiqueta: 'Escanear\nQR',
+        icono: Icons.qr_code_scanner_rounded,
+        colorFondoTarjeta: const Color(0xFFEDE7FE),
+        colorBordeTarjeta: const Color(0xFFD6C8FD),
+        colorFondoIcono: const Color(0xFFDAD0FD),
+        colorIcono: const Color(0xFF6A1B9A),
+        colorTexto: const Color(0xFF2E1A47),
+        estiloComunidad: true,
+        permitirCrecimientoVertical: true,
+        alPresionar: widget.alAbrirEscaneoQr,
+      ),
+    ];
+    return Column(
+      key: const ValueKey('seccion_admin_usuario'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Row(
+          children: [
+            Icon(Icons.pets_rounded, color: TemaPatitas.colorMarronOscuro),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Accesos rápidos',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: TemaPatitas.colorMarronOscuro,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _BotonAccesoRapidoInicio(
-                  key: const ValueKey('boton_admin_reportar_avistamiento'),
-                  etiqueta: 'Reportar\navistamiento',
-                  icono: Icons.pets_rounded,
-                  colorFondoTarjeta: const Color(0xFFE4F7EC),
-                  colorBordeTarjeta: const Color(0xFFC2EAD2),
-                  colorFondoIcono: const Color(0xFFC7EED8),
-                  colorIcono: const Color(0xFF0A6847),
-                  colorTexto: const Color(0xFF094230),
-                  permitirCrecimientoVertical: true,
-                  alPresionar: widget.alAbrirRegistroAvistamiento,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _BotonAccesoRapidoInicio(
-                  key: const ValueKey('boton_admin_reportar_incidencia'),
-                  etiqueta: 'Reportar\nincidencia',
-                  icono: Icons.medical_services_rounded,
-                  colorFondoTarjeta: const Color(0xFFFEEBD0),
-                  colorBordeTarjeta: const Color(0xFFF9D5A2),
-                  colorFondoIcono: const Color(0xFFFDD8A4),
-                  colorIcono: TemaPatitas.colorNaranjaPrimario,
-                  colorTexto: TemaPatitas.colorMarronOscuro,
-                  permitirCrecimientoVertical: true,
-                  alPresionar: widget.alAbrirRegistroIncidencia,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _BotonAccesoRapidoInicio(
-                  key: const ValueKey('boton_admin_escanear_qr'),
-                  etiqueta: 'Escanear\nQR',
-                  icono: Icons.qr_code_scanner_rounded,
-                  colorFondoTarjeta: const Color(0xFFEDE7FE),
-                  colorBordeTarjeta: const Color(0xFFD6C8FD),
-                  colorFondoIcono: const Color(0xFFDAD0FD),
-                  colorIcono: const Color(0xFF6A1B9A),
-                  colorTexto: const Color(0xFF2E1A47),
-                  permitirCrecimientoVertical: true,
-                  alPresionar: widget.alAbrirEscaneoQr,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _BotonAccesoRapidoInicio(
-                  key: const ValueKey('boton_admin_ver_mapa'),
-                  etiqueta: 'Ver mapa\nde animales',
-                  icono: Icons.location_on_rounded,
-                  colorFondoTarjeta: const Color(0xFFDFF2FE),
-                  colorBordeTarjeta: const Color(0xFFBBE1FA),
-                  colorFondoIcono: const Color(0xFFC2E5FC),
-                  colorIcono: const Color(0xFF0277BD),
-                  colorTexto: const Color(0xFF0B3954),
-                  permitirCrecimientoVertical: true,
-                  alPresionar: widget.alAbrirMapa,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          widget.tarjetaAgregarAnimal,
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, limites) {
+            final escala = MediaQuery.textScalerOf(context).scale(1);
+            final columnas = limites.maxWidth < 300 || escala > 1.4 ? 1 : 2;
+            const espacio = 10.0;
+            final ancho =
+                (limites.maxWidth - espacio * (columnas - 1)) / columnas;
+            return Wrap(
+              spacing: espacio,
+              runSpacing: espacio,
+              children: [
+                for (final acceso in accesos)
+                  SizedBox(width: ancho, child: acceso),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        widget.tarjetaAgregarAnimal,
+      ],
     );
   }
 }
 
-/// Tarjeta horizontal reutilizada en los paneles de `personal_autorizado` y `administrador`.
-/// Accesos al ciclo de revision basados en el catalogo real.
+/// Acceso único a la revisión de fichas, sin contadores por actividad.
 class _AccesosRevisionInicio extends StatelessWidget {
   final PerfilUsuarioModelo perfil;
   final List<AnimalModelo>? animales;
   final bool cargando;
-  final ValueChanged<SeccionRevisionAnimal> alAbrirSeccion;
+  final VoidCallback alAbrir;
 
   const _AccesosRevisionInicio({
     required this.perfil,
     required this.animales,
     required this.cargando,
-    required this.alAbrirSeccion,
+    required this.alAbrir,
   });
-
-  bool get _esAdministrador => perfil.rolActivo == RolUsuario.administrador;
-
-  bool get _habilitado =>
-      perfil.activo &&
-      (_esAdministrador || perfil.rolActivo == RolUsuario.personalAutorizado);
-
-  int? _contar(SeccionRevisionAnimal seccion) {
-    return animales?.where(seccion.contiene).length;
-  }
-
-  Widget _tarjeta({
-    required String clave,
-    required String titulo,
-    required String subtitulo,
-    required IconData icono,
-    required Color color,
-    required SeccionRevisionAnimal seccion,
-    int? contador,
-  }) {
-    return _TarjetaResumenPersonalAutorizado(
-      key: ValueKey(clave),
-      titulo: titulo,
-      subtitulo: subtitulo,
-      icono: icono,
-      colorFondoIcono: color,
-      colorIcono: const Color(0xFF4E2509),
-      contadorReal: contador,
-      cargando: cargando,
-      habilitada: _habilitado,
-      permitirCrecimientoVertical: true,
-      alPresionar: () => alAbrirSeccion(seccion),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
-    if (!_habilitado) {
-      return const SizedBox.shrink();
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Revisión de fichas',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w900,
-            color: TemaPatitas.colorMarronOscuro,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _tarjeta(
-          clave: _esAdministrador
-              ? 'tarjeta_admin_fichas_pendientes'
-              : 'tarjeta_pa_registros_pendientes',
-          titulo: 'Pendientes de revisión',
-          subtitulo: 'Nuevos registros por revisar',
-          icono: Icons.assignment_outlined,
-          color: const Color(0xFFFBE29D),
-          seccion: SeccionRevisionAnimal.pendientes,
-          contador: _contar(SeccionRevisionAnimal.pendientes),
-        ),
-        const SizedBox(height: 10),
-        _tarjeta(
-          clave: 'tarjeta_inicio_revisiones_en_curso',
-          titulo: 'Revisiones en curso',
-          subtitulo: 'Fichas que están siendo revisadas',
-          icono: Icons.fact_check_outlined,
-          color: const Color(0xFFBCE3F5),
-          seccion: SeccionRevisionAnimal.enRevision,
-          contador: _contar(SeccionRevisionAnimal.enRevision),
-        ),
-        const SizedBox(height: 10),
-        _TarjetaResumenPersonalAutorizado(
-          key: const ValueKey('tarjeta_inicio_mis_revisiones'),
-          titulo: 'Mis revisiones asignadas',
-          subtitulo: 'Fichas bajo mi responsabilidad',
-          icono: Icons.assignment_ind_outlined,
-          colorFondoIcono: const Color(0xFFDCEBFC),
-          colorIcono: const Color(0xFF285E8D),
-          contadorReal: animales
-              ?.where(
-                (animal) =>
-                    esRevisionAsignadaPendiente(animal, perfil.idUsuario),
-              )
-              .length,
-          cargando: cargando,
-          habilitada: _habilitado,
-          permitirCrecimientoVertical: true,
-          alPresionar: () {
-            Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => PantallaReportesAnimales(
-                  perfil: perfil,
-                  soloMisRevisiones: true,
-                  seccionInicialRevision: SeccionRevisionAnimal.enRevision,
-                ),
-              ),
-            );
-          },
-        ),
-        if (_esAdministrador) ...[
-          const SizedBox(height: 10),
-          _tarjeta(
-            clave: 'tarjeta_inicio_pendientes_decision',
-            titulo: 'Pendientes de decisión',
-            subtitulo: 'Recomendaciones por resolver',
-            icono: Icons.gavel_rounded,
-            color: const Color(0xFFDAD0FD),
-            seccion: SeccionRevisionAnimal.pendientesDecision,
-            contador: _contar(SeccionRevisionAnimal.pendientesDecision),
-          ),
-        ],
-        const SizedBox(height: 10),
-        _tarjeta(
-          clave: 'tarjeta_inicio_fichas_devueltas',
-          titulo: 'Devueltas para corrección',
-          subtitulo: 'Fichas que requieren ajustes',
-          icono: Icons.assignment_return_outlined,
-          color: const Color(0xFFFAD0A2),
-          seccion: SeccionRevisionAnimal.devueltas,
-          contador: _contar(SeccionRevisionAnimal.devueltas),
-        ),
-        const SizedBox(height: 10),
-        _tarjeta(
-          clave: 'tarjeta_inicio_gestion_fichas',
-          titulo: 'Gestión de fichas',
-          subtitulo: 'Consultar todos los estados',
-          icono: Icons.folder_open_rounded,
-          color: const Color(0xFFCBEBCB),
-          seccion: SeccionRevisionAnimal.pendientes,
-          contador: animales?.where((animal) => !animal.esDemostracion).length,
-        ),
-      ],
+    final esAdministrador = perfil.rolActivo == RolUsuario.administrador;
+    final habilitado =
+        perfil.activo &&
+        (esAdministrador || perfil.rolActivo == RolUsuario.personalAutorizado);
+    if (!habilitado) return const SizedBox.shrink();
+    final lista = animales;
+    return _TarjetaResumenPersonalAutorizado(
+      key: ValueKey(
+        esAdministrador
+            ? 'tarjeta_admin_revision_fichas'
+            : 'tarjeta_pa_revision_fichas',
+      ),
+      titulo: 'Revisión de fichas',
+      subtitulo: 'Fichas por verificar, corregir o decidir',
+      icono: Icons.assignment_turned_in_outlined,
+      colorFondoIcono: TemaPatitas.colorVerdeSalviaClaro,
+      colorIcono: TemaPatitas.colorVerdeOscuro,
+      contadorReal: lista == null
+          ? null
+          : fichasUnicasPorAtender(lista, perfil).length,
+      cargando: cargando,
+      habilitada: true,
+      alPresionar: alAbrir,
     );
   }
 }
@@ -1968,7 +1478,7 @@ class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
   final IconData icono;
   final Color colorFondoIcono;
   final Color colorIcono;
-  final Color colorBorde = const Color(0xFFF3C38F);
+  final Color colorBorde = const Color(0xFFEBD2B0);
   final Color colorFondoTarjeta = const Color(0xFFFFFBF5);
   final int? contadorReal;
   final bool cargando;
@@ -1996,15 +1506,18 @@ class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
       opacity: habilitada ? 1.0 : 0.78,
       child: Material(
         color: colorFondoTarjeta,
+        elevation: 1,
+        shadowColor: TemaPatitas.colorSombraCalida,
+        clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: colorBorde, width: 1.4),
+          side: BorderSide(color: colorBorde, width: 1.0),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: habilitada ? alPresionar : null,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
                 Container(
@@ -2044,7 +1557,7 @@ class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (cargando && contadorReal == null)
+                if (cargando)
                   const Padding(
                     padding: EdgeInsets.only(right: 10),
                     child: SizedBox(
@@ -2053,151 +1566,44 @@ class _TarjetaResumenPersonalAutorizado extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   )
-                else if (contadorReal != null)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Text(
-                      '${contadorReal!}',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF0A4D8C),
+                else
+                  Tooltip(
+                    message: contadorReal == null
+                        ? 'Contador no disponible. Abre el listado para actualizar.'
+                        : '$contadorReal elementos',
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 32),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: contadorReal == null
+                            ? TemaPatitas.colorCremaCampo
+                            : TemaPatitas.colorVerdeEsmeralda,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        contadorReal?.toString() ?? '—',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: contadorReal == null
+                              ? TemaPatitas.colorTextoSecundario
+                              : Colors.white,
+                        ),
                       ),
                     ),
                   ),
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF9E5CC),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: Color(0xFF4E2509),
-                  ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 22,
+                  color: TemaPatitas.colorVerdeOscuro,
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Fila individual dentro de la seccion "Animales por completar" de `personal_autorizado`.
-class _FilaAnimalPorCompletar extends StatelessWidget {
-  final AnimalModelo animal;
-  final VoidCallback alPresionar;
-
-  const _FilaAnimalPorCompletar({
-    required this.animal,
-    required this.alPresionar,
-  });
-
-  bool get _enRevisionParcial =>
-      (animal.estadoVacunacion != 'pendiente' &&
-          animal.estadoComportamiento == 'pendiente') ||
-      (animal.estadoVacunacion == 'pendiente' &&
-          animal.estadoComportamiento != 'pendiente');
-
-  @override
-  Widget build(BuildContext context) {
-    final enRevision = _enRevisionParcial;
-    final etiquetaEstado = enRevision ? 'En revisión' : 'Pendiente';
-    final colorFondoEstado = enRevision
-        ? const Color(0xFFC7E4FA)
-        : const Color(0xFFFDE2B8);
-    final colorTextoEstado = enRevision
-        ? const Color(0xFF15588D)
-        : const Color(0xFFD96B15);
-
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFEEE2D3)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: alPresionar,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: FotografiaAnimalPatitas(animal: animal),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      textoAnimalVisible(animal.nombre),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: TemaPatitas.colorMarronOscuro,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 14,
-                          color: TemaPatitas.colorTextoSecundario,
-                        ),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: Text(
-                            textoAnimalVisible(animal.zonaHabitual),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: TemaPatitas.colorTextoSecundario,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: colorFondoEstado,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  etiquetaEstado,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: colorTextoEstado,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: TemaPatitas.colorTextoSecundario,
-              ),
-            ],
           ),
         ),
       ),

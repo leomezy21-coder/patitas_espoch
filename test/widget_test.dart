@@ -1219,7 +1219,8 @@ void main() {
         find.byKey(const ValueKey('panel_inicio_personal_autorizado')),
         findsOneWidget,
       );
-      expect(find.text('Fichas pendientes'), findsOneWidget);
+      expect(find.text('Revisión de fichas'), findsOneWidget);
+      expect(find.text('Fichas pendientes'), findsNothing);
       expect(find.text('Incidencias activas'), findsOneWidget);
       expect(find.text('Próximas vacunas'), findsOneWidget);
       expect(find.text('Reevaluaciones'), findsOneWidget);
@@ -1240,7 +1241,40 @@ void main() {
       // Regresa a Inicio para continuar las pruebas.
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('Animales por completar'), findsOneWidget);
+      expect(find.text('Animales por completar'), findsNothing);
+
+      // El acceso sanitario se conserva dentro del listado unificado.
+      final tarjetaRevision = find.byKey(
+        const ValueKey('tarjeta_pa_revision_fichas'),
+      );
+      await tester.ensureVisible(tarjetaRevision);
+      await tester.tap(tarjetaRevision);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Por atender'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Mis revisiones'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Todas'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Por estado'), findsOneWidget);
+      await tester.tap(find.byTooltip('Más opciones de fichas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Datos de salud por completar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Datos de salud por completar'), findsOneWidget);
+
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ChoiceChip, 'Por atender'), findsOneWidget);
+
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('panel_inicio_personal_autorizado')),
+        findsOneWidget,
+      );
+      expect(find.text('Accesos rápidos'), findsOneWidget);
 
       await tester.ensureVisible(tarjetaAgregar);
       await tester.tap(tarjetaAgregar);
@@ -1282,9 +1316,21 @@ void main() {
         find.byKey(const ValueKey('tarjeta_admin_asignacion_roles')),
         findsOneWidget,
       );
-      expect(find.text('Gestión del campus'), findsOneWidget);
-      expect(find.text('Usuario'), findsOneWidget);
-      expect(find.text('Pendientes de revisión'), findsOneWidget);
+      expect(find.text('Accesos rápidos'), findsOneWidget);
+      expect(find.text('Revisión de fichas'), findsOneWidget);
+      expect(find.text('Pendientes de revisión'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('tarjeta_admin_revision_fichas')),
+        findsOneWidget,
+      );
+      for (final acceso in [
+        'boton_admin_reportar_avistamiento',
+        'boton_admin_reportar_incidencia',
+        'boton_admin_ver_mapa',
+        'boton_admin_escanear_qr',
+      ]) {
+        expect(find.byKey(ValueKey(acceso)), findsOneWidget);
+      }
       expect(find.text('Incidencias activas'), findsOneWidget);
       expect(find.text('Próximas vacunas'), findsOneWidget);
       expect(find.text('Reevaluaciones'), findsOneWidget);

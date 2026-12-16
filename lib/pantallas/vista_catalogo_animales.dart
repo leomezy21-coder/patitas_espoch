@@ -6,10 +6,13 @@ import '../componentes/acciones_revision_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../componentes/dialogo_eliminar_ficha_animal.dart';
 import '../modelos/animal_modelo.dart';
+import '../modelos/atencion_revision_animal.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
 import '../tema/tema_patitas.dart';
 import 'pantalla_ficha_animal.dart';
+
+enum _FiltroRevisionUnificada { porAtender, misRevisiones, todas, porEstado }
 
 /// Catálogo remoto. Las muestras solo se usan cuando se inyectan expresamente en pruebas.
 class VistaCatalogoAnimales extends StatefulWidget {
@@ -23,6 +26,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool actualizarEnBarra;
   final bool revisionCompleta;
   final bool soloMisRevisiones;
+  final bool iniciarPorAtender;
   final SeccionRevisionAnimal seccionInicialRevision;
   const VistaCatalogoAnimales({
     super.key,
@@ -36,6 +40,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.actualizarEnBarra = false,
     this.revisionCompleta = false,
     this.soloMisRevisiones = false,
+    this.iniciarPorAtender = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
   });
 
@@ -106,6 +111,27 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
   String _filtroEspecie = 'Todos';
   late SeccionRevisionAnimal _seccionRevision;
+  _FiltroRevisionUnificada _filtroRevision =
+      _FiltroRevisionUnificada.porAtender;
+  bool get _revisionUnificada =>
+      _estiloRevision && widget.iniciarPorAtender && !widget.soloMisRevisiones;
+
+  bool _coincideRevision(AnimalModelo animal) {
+    if (!_estiloRevision || widget.soloMisRevisiones) return true;
+    if (!_revisionUnificada) return _seccionRevision.contiene(animal);
+    final perfil = widget.perfil!;
+    switch (_filtroRevision) {
+      case _FiltroRevisionUnificada.porAtender:
+        return requiereAtencionRevision(animal, perfil);
+      case _FiltroRevisionUnificada.misRevisiones:
+        return esRevisionAsignadaPendiente(animal, perfil.idUsuario);
+      case _FiltroRevisionUnificada.todas:
+        return SeccionRevisionAnimal.desdeAnimal(animal) != null;
+      case _FiltroRevisionUnificada.porEstado:
+        return _seccionRevision.contiene(animal);
+    }
+  }
+
   bool get _estiloRevision =>
       widget.revisionCompleta &&
       !widget.soloPropios &&
@@ -211,6 +237,18 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           .toList();
     }
 
+    if (_revisionUnificada) {
+      if (_filtroRevision == _FiltroRevisionUnificada.porAtender) {
+        return fichasUnicasPorAtender(_todosLosAnimales, widget.perfil!);
+      }
+      return <String, AnimalModelo>{
+        for (final animal in _todosLosAnimales)
+          if (!animal.esDemostracion &&
+              SeccionRevisionAnimal.desdeAnimal(animal) != null)
+            animal.id: animal,
+      }.values.toList();
+    }
+
     if (_estiloRevision || widget.soloPropios) {
       return _todosLosAnimales;
     }
@@ -254,10 +292,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             animal.caracteristicasFisicas,
             if (_estiloRevision) animal.identificador,
           ].any((valor) => _normalizarTexto(valor).contains(termino));
-      final coincideRevision =
-          !_estiloRevision ||
-          widget.soloMisRevisiones ||
-          _seccionRevision.contiene(animal);
+      final coincideRevision = _coincideRevision(animal);
       return coincideEspecie && coincideTexto && coincideRevision;
     }).toList();
   }
@@ -277,12 +312,14 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         oldWidget.soloPropios != widget.soloPropios ||
         oldWidget.revisionCompleta != widget.revisionCompleta ||
         oldWidget.seccionInicialRevision != widget.seccionInicialRevision ||
-        oldWidget.soloMisRevisiones != widget.soloMisRevisiones;
+        oldWidget.soloMisRevisiones != widget.soloMisRevisiones ||
+        oldWidget.iniciarPorAtender != widget.iniciarPorAtender;
 
     if (cambioPerfil || cambioModo) {
       _consulta++;
       _mostrarArchivadas = false;
       _seccionRevision = widget.seccionInicialRevision;
+      _filtroRevision = _FiltroRevisionUnificada.porAtender;
       _todosLosAnimales = widget.animales ?? const [];
       _error = null;
       _cargando = false;
@@ -320,6 +357,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
     setState(() {
       _terminoBusqueda = '';
       _filtroEspecie = 'Todos';
+      _filtroRevision = _FiltroRevisionUnificada.porAtender;
       _seccionRevision = widget.seccionInicialRevision;
     });
   }
@@ -790,6 +828,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Widget _resumenRevision() {
+    if (_revisionUnificada) return _resumenRevisionUnificada();
     final base = _animalesBase
         .where((animal) => SeccionRevisionAnimal.desdeAnimal(animal) != null)
         .toList();
@@ -872,6 +911,62 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             fontWeight: FontWeight.w800,
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _resumenRevisionUnificada() {
+    final base = _todosLosAnimales
+        .where(
+          (animal) =>
+              !animal.esDemostracion &&
+              SeccionRevisionAnimal.desdeAnimal(animal) != null,
+        )
+        .toList();
+    const filtros = <_FiltroRevisionUnificada, String>{
+      _FiltroRevisionUnificada.porAtender: 'Por atender',
+      _FiltroRevisionUnificada.misRevisiones: 'Mis revisiones',
+      _FiltroRevisionUnificada.todas: 'Todas',
+      _FiltroRevisionUnificada.porEstado: 'Por estado',
+    };
+    return Column(
+      key: const ValueKey('revision_animales_resumen'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Selecciona una ficha para continuar con su revisión.',
+          style: TextStyle(color: TemaPatitas.colorTextoSecundario),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final filtro in filtros.entries)
+              ChoiceChip(
+                label: Text(filtro.value),
+                selected: _filtroRevision == filtro.key,
+                selectedColor: TemaPatitas.colorVerdeSalviaClaro,
+                onSelected: _gestionEnCurso
+                    ? null
+                    : (_) {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        setState(() => _filtroRevision = filtro.key);
+                      },
+              ),
+          ],
+        ),
+        if (_filtroRevision == _FiltroRevisionUnificada.porEstado) ...[
+          const SizedBox(height: 8),
+          SelectorSeccionesRevision(
+            animales: base,
+            seleccionada: _seccionRevision,
+            alSeleccionar: (seccion) {
+              if (_gestionEnCurso) return;
+              setState(() => _seccionRevision = seccion);
+            },
+          ),
+        ],
       ],
     );
   }
@@ -1546,6 +1641,24 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Widget _construirEstadoVacio() {
+    if (_revisionUnificada &&
+        _terminoBusqueda.trim().isEmpty &&
+        _filtroEspecie == 'Todos' &&
+        _filtroRevision != _FiltroRevisionUnificada.porEstado) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            _filtroRevision == _FiltroRevisionUnificada.porAtender
+                ? 'No tienes fichas por atender.'
+                : _filtroRevision == _FiltroRevisionUnificada.misRevisiones
+                ? 'No tienes revisiones asignadas pendientes.'
+                : 'No hay fichas disponibles.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     if (widget.soloMisRevisiones &&
         _terminoBusqueda.trim().isEmpty &&
         _filtroEspecie == 'Todos') {

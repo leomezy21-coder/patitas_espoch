@@ -1718,12 +1718,14 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
         FilledButton.icon(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  PantallaReportesAnimales(perfil: _resultadoPerfil!.perfil!),
+              builder: (_) => PantallaReportesAnimales(
+                perfil: _resultadoPerfil!.perfil!,
+                iniciarPorAtender: true,
+              ),
             ),
           ),
           icon: const Icon(Icons.fact_check_outlined),
-          label: const Text('Evaluar fichas de animales'),
+          label: const Text('Revisión de fichas'),
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
@@ -1783,12 +1785,14 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
         FilledButton.icon(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) =>
-                  PantallaReportesAnimales(perfil: _resultadoPerfil!.perfil!),
+              builder: (_) => PantallaReportesAnimales(
+                perfil: _resultadoPerfil!.perfil!,
+                iniciarPorAtender: true,
+              ),
             ),
           ),
           icon: const Icon(Icons.fact_check_outlined),
-          label: const Text('Revisar registros de animales'),
+          label: const Text('Revisión de fichas'),
         ),
         const SizedBox(height: 16),
         FilledButton.icon(

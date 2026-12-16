@@ -17,6 +17,7 @@ class PantallaReportesAnimales extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final bool soloPropios;
   final bool soloMisRevisiones;
+  final bool iniciarPorAtender;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
   final SeccionRevisionAnimal seccionInicialRevision;
@@ -26,6 +27,7 @@ class PantallaReportesAnimales extends StatefulWidget {
     required this.perfil,
     this.soloPropios = false,
     this.soloMisRevisiones = false,
+    this.iniciarPorAtender = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
@@ -46,10 +48,10 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
         : widget.soloPropios
         ? 'Mis animales registrados'
         : widget.soloFichasPendientesSalud
-        ? 'Fichas pendientes'
+        ? 'Datos de salud por completar'
         : widget.soloRegistrosPendientesRevision
         ? 'Registros pendientes'
-        : 'Revisión de animales';
+        : 'Revisión de fichas';
 
     final personal = widget.soloPropios;
     final revision =
@@ -81,6 +83,32 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
             ? TemaPatitas.colorMarronOscuro
             : null,
         actions: [
+          // Conserva el acceso sanitario anterior sin duplicar tarjetas en Inicio.
+          if (revision &&
+              widget.iniciarPorAtender &&
+              widget.perfil.rolActivo == RolUsuario.personalAutorizado)
+            PopupMenuButton<String>(
+              tooltip: 'Más opciones de fichas',
+              onSelected: (_) async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => PantallaReportesAnimales(
+                      perfil: widget.perfil,
+                      soloFichasPendientesSalud: true,
+                    ),
+                  ),
+                );
+                if (mounted) {
+                  await _catalogo.currentState?.actualizarDesdeBarra();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'salud',
+                  child: Text('Datos de salud por completar'),
+                ),
+              ],
+            ),
           if (personal)
             IconButton(
               key: const ValueKey('mis_animales_recargar'),
@@ -111,6 +139,7 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
           perfil: widget.perfil,
           soloPropios: widget.soloPropios,
           soloMisRevisiones: widget.soloMisRevisiones,
+          iniciarPorAtender: widget.iniciarPorAtender,
           soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
           soloRegistrosPendientesRevision:
               widget.soloRegistrosPendientesRevision,
