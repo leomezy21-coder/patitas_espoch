@@ -1,3 +1,11 @@
+import {
+  ErrorCloudinary,
+  subirORecuperarFotografia,
+} from "../corregir-ficha-animal/cloudinary.ts";
+
+import { calcularHuella } from "../corregir-ficha-animal/validacion.ts";
+
+import { clasificarErrorFotografia } from "./errores.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import {
@@ -5,7 +13,6 @@ import {
   LIMITE_FOTO,
   tipoFotografia,
   validarSolicitudFotografia,
-  validarUrlFotografia,
 } from "./validacion.mjs";
 
 const LIMITE_SOLICITUD = LIMITE_FOTO + 32768;
@@ -125,104 +132,6 @@ async function leerSolicitud(
       "No se pudo interpretar la solicitud.",
     );
   }
-}
-
-async function firma(
-  parametros: Record<string, string>,
-  secreto: string,
-): Promise<string> {
-  const contenido = Object.keys(parametros)
-    .sort()
-    .map((clave) => `${clave}=${parametros[clave]}`)
-    .join("&") + secreto;
-
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(contenido),
-  );
-
-  return Array.from(new Uint8Array(hash))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function subirFotografia(
-  fotografia: File,
-  tipoMime: string,
-  publicId: string,
-): Promise<string> {
-  const nube = variable("CLOUDINARY_CLOUD_NAME");
-  const apiKey = variable("CLOUDINARY_API_KEY");
-  const apiSecret = variable("CLOUDINARY_API_SECRET");
-
-  if (!/^[A-Za-z0-9_-]+$/.test(nube)) {
-    throw new Error("Configuración de Cloudinary inválida.");
-  }
-
-  const parametros = {
-    overwrite: "false",
-    public_id: publicId,
-    timestamp: Math.floor(Date.now() / 1000).toString(),
-  };
-
-  const signature = await firma(parametros, apiSecret);
-
-  const formulario = new FormData();
-
-  formulario.append(
-    "file",
-    new Blob(
-      [await fotografia.arrayBuffer()],
-      { type: tipoMime },
-    ),
-    "fotografia",
-  );
-
-  formulario.append("api_key", apiKey);
-  formulario.append("signature", signature);
-
-  for (const [clave, valor] of Object.entries(parametros)) {
-    formulario.append(clave, valor);
-  }
-
-  const respuesta = await fetch(
-    `https://api.cloudinary.com/v1_1/${nube}/image/upload`,
-    {
-      method: "POST",
-      body: formulario,
-      signal: AbortSignal.timeout(30000),
-    },
-  );
-
-  const datos = await respuesta.json();
-
-  if (!respuesta.ok) {
-    if (respuesta.status === 409) {
-      throw new ErrorSolicitud(
-        "Ya existe una fotografía con este identificador.",
-        409,
-      );
-    }
-
-    throw new ErrorSolicitud(
-      "No se pudo almacenar la fotografía.",
-      502,
-    );
-  }
-
-  // No aceptar una imagen anterior como una subida nueva.
-  if (datos.existing === true) {
-    throw new ErrorSolicitud(
-      "El identificador de fotografía ya fue utilizado.",
-      409,
-    );
-  }
-
-  return validarUrlFotografia(
-    datos,
-    publicId,
-    nube,
-  );
 }
 
 Deno.serve(async (solicitud: Request) => {
@@ -439,13 +348,15 @@ Deno.serve(async (solicitud: Request) => {
         },
       );
 
-      if (
-        errorConfirmacion ||
-        confirmacion !== datos.id_fotografia
-      ) {
+      if (errorConfirmacion) {
+        const error = clasificarErrorFotografia(errorConfirmacion.code);
+        throw new ErrorSolicitud(error.mensaje, error.estado);
+      }
+
+      if (confirmacion !== datos.id_fotografia) {
         throw new ErrorSolicitud(
-          "No se pudo confirmar la operación anterior.",
-          409,
+          "No se pudo verificar el resultado de la operaci\u00f3n anterior.",
+          502,
         );
       }
 
@@ -516,11 +427,45 @@ Deno.serve(async (solicitud: Request) => {
       );
     }
 
-    const urlFotografia = await subirFotografia(
-      fotografia,
-      tipoMime,
-      publicId,
+    const bytesFotografia = new Uint8Array(
+      await fotografia.arrayBuffer(),
     );
+
+    const huellaFotografia = await calcularHuella(
+      bytesFotografia,
+    );
+
+    let urlFotografia: string;
+
+    try {
+      const referencia = await subirORecuperarFotografia(
+        {
+          habilitado: Deno.env.get("HABILITAR_CLOUDINARY") === "true",
+          supabaseUrl,
+          nube: variable("CLOUDINARY_CLOUD_NAME"),
+          clave: variable("CLOUDINARY_API_KEY"),
+          secreto: variable("CLOUDINARY_API_SECRET"),
+        },
+        datos.id_animal,
+        datos.id_fotografia,
+        {
+          bytes: bytesFotografia,
+          tipo_mime: tipoMime,
+          huella: huellaFotografia,
+        },
+      );
+
+      urlFotografia = referencia.url_fotografia;
+    } catch (error) {
+      if (error instanceof ErrorCloudinary) {
+        throw new ErrorSolicitud(
+          error.message,
+          error.estado,
+        );
+      }
+
+      throw error;
+    }
 
     // La RPC vuelve a validar los permisos y la versión
     // dentro de una transacción con bloqueo de la ficha.
@@ -548,35 +493,8 @@ Deno.serve(async (solicitud: Request) => {
         errorActualizacion.code,
       );
 
-      const codigo = errorActualizacion.code;
-
-      if (codigo === "42501") {
-        throw new ErrorSolicitud(
-          "Los permisos o la disponibilidad de la ficha cambiaron.",
-          403,
-        );
-      }
-
-      if (
-        [
-          "40001",
-          "40P01",
-          "55P03",
-          "55000",
-          "22023",
-          "P0001",
-        ].includes(codigo)
-      ) {
-        throw new ErrorSolicitud(
-          "La ficha cambió durante la operación. Actualízala.",
-          409,
-        );
-      }
-
-      throw new ErrorSolicitud(
-        "No se pudo confirmar la sustitución.",
-        502,
-      );
+      const error = clasificarErrorFotografia(errorActualizacion.code);
+      throw new ErrorSolicitud(error.mensaje, error.estado);
     }
 
     if (resultado !== datos.id_fotografia) {

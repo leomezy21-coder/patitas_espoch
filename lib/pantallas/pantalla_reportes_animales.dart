@@ -18,6 +18,7 @@ class PantallaReportesAnimales extends StatefulWidget {
   final bool soloPropios;
   final bool soloMisRevisiones;
   final bool iniciarPorAtender;
+  final bool soloDecisionesPendientes;
   final bool soloFichasPendientesSalud;
   final bool soloRegistrosPendientesRevision;
   final SeccionRevisionAnimal seccionInicialRevision;
@@ -28,6 +29,7 @@ class PantallaReportesAnimales extends StatefulWidget {
     this.soloPropios = false,
     this.soloMisRevisiones = false,
     this.iniciarPorAtender = false,
+    this.soloDecisionesPendientes = false,
     this.soloFichasPendientesSalud = false,
     this.soloRegistrosPendientesRevision = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
@@ -43,7 +45,17 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
 
   @override
   Widget build(BuildContext context) {
-    final titulo = widget.soloMisRevisiones
+    if (widget.soloDecisionesPendientes &&
+        (!widget.perfil.activo ||
+            widget.perfil.rolActivo != RolUsuario.administrador)) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Decisiones pendientes')),
+        body: const Center(child: Text('Acceso reservado a administradores.')),
+      );
+    }
+    final titulo = widget.soloDecisionesPendientes
+        ? 'Decisiones pendientes'
+        : widget.soloMisRevisiones
         ? 'Mis revisiones asignadas'
         : widget.soloPropios
         ? 'Mis animales registrados'
@@ -140,6 +152,7 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
           soloPropios: widget.soloPropios,
           soloMisRevisiones: widget.soloMisRevisiones,
           iniciarPorAtender: widget.iniciarPorAtender,
+          soloDecisionesPendientes: widget.soloDecisionesPendientes,
           soloFichasPendientesSalud: widget.soloFichasPendientesSalud,
           soloRegistrosPendientesRevision:
               widget.soloRegistrosPendientesRevision,

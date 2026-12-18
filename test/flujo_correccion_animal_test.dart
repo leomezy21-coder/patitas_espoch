@@ -1,3 +1,5 @@
+import 'package:patitas_espoch/servicios/servicio_correccion_animal.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,15 +34,6 @@ SolicitudEdicionFichaAnimal datos(int version) => SolicitudEdicionFichaAnimal(
   motivo: motivo,
 );
 
-Map<String, dynamic> respuestaFoto() => {
-  'correcto': true,
-  'id_animal': idAnimal,
-  'id_fotografia': idFoto,
-  'url_fotografia':
-      'https://res.cloudinary.com/prueba/image/upload/'
-      'v123456789/patitas_espoch/animales/$idAnimal/$idFoto.jpg',
-};
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(() {
@@ -67,130 +60,189 @@ void main() {
     expect(siguienteEtapaAutomatica(verificar, verificar), isNull);
   });
 
-  test('corrección exige verificar y recomendación deriva a decisión', () {
-    expect(
-      siguienteEtapaAutomatica(
-        EtapaTrabajoRevision.corregir,
+  test(
+    'corrección sigue la etapa consultada y recomendación deriva a decisión',
+    () {
+      expect(
+        siguienteEtapaAutomatica(
+          EtapaTrabajoRevision.corregir,
+          EtapaTrabajoRevision.verificar,
+        ),
         EtapaTrabajoRevision.verificar,
-      ),
-      EtapaTrabajoRevision.verificar,
-    );
-    expect(
-      siguienteEtapaAutomatica(
+      );
+      expect(
+        siguienteEtapaAutomatica(
+          EtapaTrabajoRevision.corregir,
+          EtapaTrabajoRevision.recomendar,
+        ),
+        EtapaTrabajoRevision.recomendar,
+      );
+      expect(
+        siguienteEtapaAutomatica(
+          EtapaTrabajoRevision.corregir,
+          EtapaTrabajoRevision.corregir,
+        ),
         EtapaTrabajoRevision.corregir,
-        EtapaTrabajoRevision.recomendar,
-      ),
-      isNull,
-    );
-    expect(
-      siguienteEtapaAutomatica(
-        EtapaTrabajoRevision.recomendar,
+      );
+      expect(
+        siguienteEtapaAutomatica(
+          EtapaTrabajoRevision.recomendar,
+          EtapaTrabajoRevision.decision,
+        ),
         EtapaTrabajoRevision.decision,
-      ),
-      EtapaTrabajoRevision.decision,
-    );
-    expect(
-      siguienteEtapaAutomatica(
-        EtapaTrabajoRevision.decision,
-        EtapaTrabajoRevision.verificar,
-      ),
-      isNull,
-    );
+      );
+      expect(
+        siguienteEtapaAutomatica(
+          EtapaTrabajoRevision.decision,
+          EtapaTrabajoRevision.verificar,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  tearDown(() {
+    ServicioCorreccionAnimal.restaurarEjecutor();
   });
 
-  test('guarda foto antes de datos y usa versión siguiente', () async {
-    final llamadas = <String>[];
-    ServicioFotografiasAnimales.configurarEjecutorPrueba((solicitud) async {
-      llamadas.add('foto');
+  Map<String, dynamic> confirmarCorreccion(
+    SolicitudCorreccionAnimal solicitud,
+  ) {
+    return {
+      'correcto': true,
+      'estado': 'completada',
+      'id_solicitud': solicitud.idSolicitud,
+      'id_animal': solicitud.idAnimal,
+      'version_anterior': solicitud.versionEsperada,
+      'version_resultante':
+          solicitud.versionEsperada +
+          (solicitud.corregirDatos ? 1 : 0) +
+          (solicitud.corregirFotografia ? 1 : 0),
+      'id_fotografia': solicitud.corregirFotografia
+          ? solicitud.idSolicitud
+          : null,
+      'requiere_verificacion': true,
+    };
+  }
+
+  test('guarda datos y fotografia con la misma version inicial', () async {
+    var llamadas = 0;
+
+    ServicioCorreccionAnimal.configurarEjecutorPrueba((solicitud) async {
+      llamadas++;
+
       expect(solicitud.versionEsperada, 3);
-      return respuestaFoto();
+      expect(solicitud.corregirDatos, isTrue);
+      expect(solicitud.corregirFotografia, isTrue);
+
+      return confirmarCorreccion(solicitud);
     });
-    ServicioRevisionAnimales.configurarEjecutorPrueba((
-      funcion,
-      parametros,
-    ) async {
-      llamadas.add('datos');
-      expect(funcion, 'editar_datos_ficha_animal');
-      expect(parametros['p_version_esperada'], 4);
-      return <String, dynamic>{'version_ficha': 5};
-    });
+
     final guardado = GuardadoCorreccionAnimal(
       fotografia: foto(),
-      datos: datos(4),
+      datos: datos(3),
     );
+
     await guardado.guardar();
+
+    expect(llamadas, 1);
     expect(guardado.completa, isTrue);
-    await guardado.guardar();
-    expect(llamadas, ['foto', 'datos']);
+    expect(guardado.resultado!.versionResultante, 5);
+    expect(guardado.resultado!.requiereVerificacion, isTrue);
   });
 
-  test('si falla la foto no modifica los datos y conserva su UUID', () async {
+  test('si falla Cloudinary conserva la solicitud completa', () async {
     final identificadores = <String>[];
-    var llamadasDatos = 0;
-    ServicioFotografiasAnimales.configurarEjecutorPrueba((solicitud) async {
-      identificadores.add(solicitud.idFotografia);
+
+    ServicioCorreccionAnimal.configurarEjecutorPrueba((solicitud) async {
+      identificadores.add(solicitud.idSolicitud);
+
       if (identificadores.length == 1) {
-        throw const ErrorFotografiaAnimal('Sin conexión');
+        throw const ErrorCorreccionAnimal(
+          'Error fotografico temporal',
+          codigo: 'ERROR_CLOUDINARY',
+        );
       }
-      return respuestaFoto();
+
+      return confirmarCorreccion(solicitud);
     });
-    ServicioRevisionAnimales.configurarEjecutorPrueba((_, _) async {
-      llamadasDatos++;
-      return <String, dynamic>{};
-    });
+
     final guardado = GuardadoCorreccionAnimal(
       fotografia: foto(),
-      datos: datos(4),
+      datos: datos(3),
     );
+
     await expectLater(
       guardado.guardar(),
-      throwsA(isA<ErrorFotografiaAnimal>()),
+      throwsA(isA<ErrorCorreccionAnimal>()),
     );
-    expect(llamadasDatos, 0);
+
     expect(guardado.completa, isFalse);
+    expect(guardado.fotoConfirmada, isFalse);
+
     await guardado.guardar();
+
     expect(identificadores, [idFoto, idFoto]);
-    expect(llamadasDatos, 1);
     expect(guardado.completa, isTrue);
   });
 
-  test('si fallan los datos tras subir foto no repite la foto', () async {
-    var fotos = 0;
-    var intentosDatos = 0;
-    ServicioFotografiasAnimales.configurarEjecutorPrueba((_) async {
-      fotos++;
-      return respuestaFoto();
+  test('si falla PostgreSQL no confirma resultados parciales', () async {
+    final solicitudes = <SolicitudCorreccionAnimal>[];
+
+    ServicioCorreccionAnimal.configurarEjecutorPrueba((solicitud) async {
+      solicitudes.add(solicitud);
+
+      if (solicitudes.length == 1) {
+        throw const ErrorCorreccionAnimal(
+          'Error temporal de PostgreSQL',
+          codigo: 'ERROR_POSTGRESQL',
+        );
+      }
+
+      return confirmarCorreccion(solicitud);
     });
-    ServicioRevisionAnimales.configurarEjecutorPrueba((_, parametros) async {
-      intentosDatos++;
-      expect(parametros['p_version_esperada'], 4);
-      if (intentosDatos == 1) throw const ErrorAnimales('Sin conexión');
-      return <String, dynamic>{};
-    });
+
     final guardado = GuardadoCorreccionAnimal(
       fotografia: foto(),
-      datos: datos(4),
+      datos: datos(3),
     );
-    await expectLater(guardado.guardar(), throwsA(isA<ErrorAnimales>()));
-    expect(guardado.fotoConfirmada, isTrue);
+
+    await expectLater(
+      guardado.guardar(),
+      throwsA(isA<ErrorCorreccionAnimal>()),
+    );
+
+    expect(guardado.fotoConfirmada, isFalse);
     expect(guardado.completa, isFalse);
+    expect(guardado.resultado, isNull);
+
     await guardado.guardar();
-    expect(fotos, 1);
-    expect(intentosDatos, 2);
+
+    expect(solicitudes.length, 2);
+    expect(identical(solicitudes.first, solicitudes.last), isTrue);
+
     expect(guardado.completa, isTrue);
   });
 
-  test('rechaza combinación con versión inconsistente y permite una sola operación', () async {
+  test('rechaza version anticipada y admite correccion individual', () async {
     expect(
-      () => GuardadoCorreccionAnimal(fotografia: foto(), datos: datos(3)),
+      () => GuardadoCorreccionAnimal(fotografia: foto(), datos: datos(4)),
       throwsA(isA<ErrorAnimales>()),
     );
-    ServicioRevisionAnimales.configurarEjecutorPrueba((_, parametros) async {
-      expect(parametros['p_version_esperada'], 3);
-      return <String, dynamic>{};
+
+    ServicioCorreccionAnimal.configurarEjecutorPrueba((solicitud) async {
+      expect(solicitud.versionEsperada, 3);
+      expect(solicitud.corregirDatos, isTrue);
+      expect(solicitud.corregirFotografia, isFalse);
+
+      return confirmarCorreccion(solicitud);
     });
+
     final guardado = GuardadoCorreccionAnimal(datos: datos(3));
+
     await guardado.guardar();
+
     expect(guardado.completa, isTrue);
+    expect(guardado.resultado!.versionResultante, 4);
   });
 }

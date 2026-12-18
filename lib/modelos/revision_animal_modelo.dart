@@ -100,6 +100,7 @@ class SolicitudRecomendacionRevision {
   final TipoRecomendacionRevision recomendacion;
   final String motivo;
   final String? aspectosPendientes;
+  final bool observacionesConfirmadas;
 
   const SolicitudRecomendacionRevision({
     required this.idAnimal,
@@ -107,6 +108,7 @@ class SolicitudRecomendacionRevision {
     required this.recomendacion,
     required this.motivo,
     this.aspectosPendientes,
+    this.observacionesConfirmadas = false,
   });
 }
 

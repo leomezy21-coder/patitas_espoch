@@ -281,6 +281,40 @@ abstract final class ServicioRevisionAnimales {
     return _convertirMapa(respuesta);
   }
 
+  /// Invalida la evidencia vigente sin cambiar el estado ni el ciclo.
+  /// Requiere que SQL 99 este instalado en el servidor.
+  static Future<Map<String, dynamic>> reabrirVerificacion({
+    required String idAnimal,
+    required int versionEsperada,
+    required String idVerificacion,
+    required String motivo,
+  }) {
+    final motivoLimpio = _textoObligatorio(motivo, 'motivo de reapertura');
+    if (motivoLimpio.length > 2000) {
+      throw const ErrorAnimales('El motivo no puede superar 2000 caracteres.');
+    }
+    final parametros = {
+      ..._parametrosFicha(idAnimal, versionEsperada),
+      'p_id_verificacion_esperada': _validarId(idVerificacion),
+      'p_motivo': motivoLimpio,
+    };
+
+    return _ejecutarOperacion(idAnimal, () async {
+      final respuesta = _convertirMapa(
+        await _rpc('reabrir_verificacion_fisica_animal', parametros),
+      );
+      if (respuesta['id_animal'] != idAnimal.trim() ||
+          respuesta['id_verificacion_invalidada'] != idVerificacion.trim() ||
+          respuesta['version_actual'] != versionEsperada + 1 ||
+          respuesta['vigente'] != false) {
+        throw const ErrorAnimales(
+          'No se pudo confirmar la reapertura. Actualiza la ficha.',
+        );
+      }
+      return respuesta;
+    });
+  }
+
   // ==================================================
   // RECOMENDACIONES
   // ==================================================
@@ -305,6 +339,8 @@ abstract final class ServicioRevisionAnimales {
         'motivo de recomendacion',
       ),
       'p_aspectos_pendientes': aspectos,
+      if (solicitud.observacionesConfirmadas)
+        'p_observaciones_confirmadas': true,
     };
 
     return _ejecutarOperacion(solicitud.idAnimal, () async {
@@ -442,6 +478,38 @@ abstract final class ServicioRevisionAnimales {
     String idAnimal,
   ) => _historial('obtener_historial_reaperturas_animal', idAnimal);
 
+  /// Consulta por lotes de fichas, no por usuario ni por tarjeta.
+  static Future<Map<String, String>> obtenerResponsablesBandeja(
+    Iterable<String> idsAnimales,
+  ) async {
+    final ids = idsAnimales
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    final responsables = <String, String>{};
+    const limite = 100;
+    for (var inicio = 0; inicio < ids.length; inicio += limite) {
+      final fin = inicio + limite < ids.length ? inicio + limite : ids.length;
+      final respuesta = await _rpc('obtener_responsables_bandeja_animal', {
+        'p_ids_animales': ids.sublist(inicio, fin),
+      });
+      if (respuesta is! Map) {
+        throw const FormatException(
+          'La respuesta de responsables no es valida.',
+        );
+      }
+      for (final entrada in respuesta.entries) {
+        final id = entrada.key;
+        final nombre = entrada.value;
+        if (id is String && nombre is String && nombre.trim().isNotEmpty) {
+          responsables[id] = nombre.trim();
+        }
+      }
+    }
+    return Map<String, String>.unmodifiable(responsables);
+  }
+
   static Future<Map<String, String>> obtenerResponsablesHistorial(
     String idAnimal,
   ) async {
@@ -449,10 +517,9 @@ abstract final class ServicioRevisionAnimales {
       throw ArgumentError('El identificador del animal es obligatorio.');
     }
 
-    final respuesta = await Supabase.instance.client.rpc(
-      'obtener_responsables_historial_animal',
-      params: {'p_id_animal': idAnimal},
-    );
+    final respuesta = await _rpc('obtener_responsables_historial_animal', {
+      'p_id_animal': _validarId(idAnimal),
+    });
 
     if (respuesta is! Map) {
       throw const FormatException('La respuesta de responsables no es valida.');

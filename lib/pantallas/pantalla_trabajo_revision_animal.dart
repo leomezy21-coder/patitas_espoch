@@ -6,6 +6,7 @@ import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
+import '../modelos/presentacion_revision_animal.dart';
 import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_revision_animales.dart';
 import 'pantalla_historial_ficha_animal.dart';
@@ -36,6 +37,8 @@ class _PantallaTrabajoRevisionAnimalEstado
   Map<String, dynamic> _verificacion = {};
   String? _errorVerificacion;
   String? _instrucciones;
+  Map<String, String> _responsables = {};
+  Map<String, dynamic>? _devolucion;
   bool _errorInstrucciones = false;
 
   bool _cargando = true;
@@ -113,6 +116,8 @@ class _PantallaTrabajoRevisionAnimalEstado
       Map<String, dynamic> verificacion = {};
       String? errorVerificacion;
       String? instrucciones;
+      Map<String, dynamic>? devolucion;
+      Map<String, String> responsables = {};
       var errorInstrucciones = false;
       if (encontrado != null && encontrado.permiteVerificacionFisica) {
         try {
@@ -143,6 +148,7 @@ class _PantallaTrabajoRevisionAnimalEstado
           for (final decision in decisiones) {
             if (decision['decision'] == 'devuelta' &&
                 decision['ciclo_revision'] == encontrado.cicloRevision) {
+              devolucion = decision;
               instrucciones = decision['instrucciones_correccion']?.toString();
               break;
             }
@@ -153,8 +159,24 @@ class _PantallaTrabajoRevisionAnimalEstado
       }
       if (!mounted || consulta != _consulta) return;
 
+      if (encontrado != null &&
+          !encontrado.esDemostracion &&
+          (encontrado.tieneRevisionAsignada || devolucion != null)) {
+        try {
+          responsables =
+              await ServicioRevisionAnimales.obtenerResponsablesHistorial(
+                encontrado.id,
+              );
+        } catch (_) {
+          // Se conserva el flujo aunque los nombres no estén disponibles.
+        }
+      }
+      if (!mounted || consulta != _consulta) return;
+
       setState(() {
         _animal = encontrado;
+        _responsables = responsables;
+        _devolucion = devolucion;
         _verificacion = verificacion;
         _errorVerificacion = errorVerificacion;
         _instrucciones = instrucciones;
@@ -352,6 +374,7 @@ class _PantallaTrabajoRevisionAnimalEstado
             child: InformacionRevisionAnimal(
               animal: animal,
               idUsuarioActual: widget.perfil.idUsuario,
+              nombreResponsable: _responsables[animal.revisionAsignadaA],
             ),
           ),
           if (etapa != EtapaTrabajoRevision.finalizada &&
@@ -367,6 +390,20 @@ class _PantallaTrabajoRevisionAnimalEstado
               titulo: 'Instrucciones de corrección',
               icono: Icons.info_outline,
               contenido: [
+                if (_devolucion != null) ...[
+                  const SizedBox(height: 8),
+                  _dato(
+                    'Devuelta por',
+                    nombreAutorRevision(
+                      _devolucion!['realizado_por'],
+                      _responsables,
+                    ),
+                  ),
+                  _dato(
+                    'Fecha de devolución',
+                    fechaHoraRevision(_devolucion!['fecha_decision']),
+                  ),
+                ],
                 if (_errorInstrucciones)
                   const Text(
                     'No se pudieron consultar las instrucciones. Actualiza o consulta el historial.',
@@ -642,6 +679,16 @@ class _PantallaTrabajoRevisionAnimalEstado
             animal: animal,
             perfil: widget.perfil,
             correccionUnificada: true,
+            datosPendientes: correccionPendienteTrabajo(
+              animal,
+              _verificacion,
+              fotografia: false,
+            ),
+            fotografiaPendiente: correccionPendienteTrabajo(
+              animal,
+              _verificacion,
+              fotografia: true,
+            ),
             instrucciones: instrucciones,
           ),
           EtapaTrabajoRevision.recomendar ||
@@ -682,8 +729,124 @@ class _PantallaTrabajoRevisionAnimalEstado
     }
   }
 
-  Future<void> _repetirVerificacion() =>
-      _ejecutarFlujo(EtapaTrabajoRevision.verificar, repetir: true);
+  String? get _idVerificacionVigente {
+    final id = datosVerificacionTrabajo(_verificacion)['id_verificacion'];
+    return id is String && id.trim().isNotEmpty ? id.trim() : null;
+  }
+
+  Future<String?> _solicitarMotivoReapertura() {
+    var motivo = '';
+    return showDialog<String>(
+      context: context,
+      builder: (contextoDialogo) => StatefulBuilder(
+        builder: (contexto, actualizarDialogo) => AlertDialog(
+          title: const Text('Reabrir verificación'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'La verificación anterior dejará de estar vigente. '
+                  'Deberás comprobar nuevamente el animal, aunque cierres '
+                  'la aplicación. El historial se conservará.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  key: const ValueKey('motivo_reapertura_verificacion'),
+                  decoration: const InputDecoration(
+                    labelText: 'Motivo de reapertura *',
+                    border: OutlineInputBorder(),
+                  ),
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 2000,
+                  onChanged: (texto) {
+                    actualizarDialogo(() => motivo = texto.trim());
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(contextoDialogo).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: motivo.isEmpty
+                  ? null
+                  : () => Navigator.of(contextoDialogo).pop(motivo),
+              child: const Text('Reabrir'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _repetirVerificacion() async {
+    final animal = _animal;
+    final idVerificacion = _idVerificacionVigente;
+    if (_flujoEnCurso ||
+        !_puedeRepetirVerificacion ||
+        animal == null ||
+        idVerificacion == null) {
+      return;
+    }
+    setState(() => _flujoEnCurso = true);
+    var continuar = false;
+    try {
+      final motivo = await _solicitarMotivoReapertura();
+      if (!mounted) return;
+      if (motivo == null) {
+        await _actualizar();
+        return;
+      }
+      // La operación valida estado, responsable, versión e ID en el servidor.
+      await ServicioRevisionAnimales.reabrirVerificacion(
+        idAnimal: animal.id,
+        versionEsperada: animal.versionFicha,
+        idVerificacion: idVerificacion,
+        motivo: motivo,
+      );
+      if (!mounted) return;
+      await _actualizar();
+      if (!mounted) return;
+      final actual = _animal;
+      if (_error == null && _errorVerificacion == null && actual != null) {
+        if (actual.versionFicha < animal.versionFicha + 1 ||
+            verificacionActualTrabajo(actual, _verificacion)) {
+          setState(() {
+            _errorVerificacion =
+                'No se pudo confirmar la actualización de la verificación. '
+                'Actualiza la revisión antes de continuar.';
+          });
+        } else {
+          continuar =
+              actual.versionFicha == animal.versionFicha + 1 &&
+              etapaTrabajoRevision(actual, _verificacion) ==
+                  EtapaTrabajoRevision.verificar;
+        }
+      }
+    } catch (error) {
+      if (!mounted) return;
+      // Una respuesta perdida no garantiza que el servidor no haya guardado.
+      await _actualizar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _flujoEnCurso = false);
+      }
+    }
+    if (mounted && continuar) {
+      // Ya existe una nueva versión: no usar la repetición local anterior.
+      await _ejecutarFlujo(EtapaTrabajoRevision.verificar, repetir: false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -699,7 +862,9 @@ class _PantallaTrabajoRevisionAnimalEstado
           fontWeight: FontWeight.w700,
         ),
         actions: [
-          if (_puedeRepetirVerificacion)
+          if (_puedeRepetirVerificacion &&
+              !_flujoEnCurso &&
+              _idVerificacionVigente != null)
             PopupMenuButton<String>(
               tooltip: 'Opciones de verificación',
               icon: const Icon(Icons.more_vert, color: Colors.white),
@@ -707,13 +872,13 @@ class _PantallaTrabajoRevisionAnimalEstado
               itemBuilder: (_) => const [
                 PopupMenuItem(
                   value: 'repetir',
-                  child: Text('Repetir verificación'),
+                  child: Text('Reabrir verificación'),
                 ),
               ],
             ),
           IconButton(
             tooltip: 'Actualizar revisión',
-            onPressed: _cargando ? null : _actualizar,
+            onPressed: _cargando || _flujoEnCurso ? null : _actualizar,
             icon: const Icon(Icons.refresh),
           ),
         ],

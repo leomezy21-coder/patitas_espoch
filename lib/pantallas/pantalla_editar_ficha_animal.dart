@@ -1,3 +1,5 @@
+import '../servicios/servicio_correccion_animal.dart';
+
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -13,13 +15,14 @@ import '../servicios/configuracion_entorno.dart';
 import '../servicios/guardado_correccion_animal.dart';
 import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_fotografias_animales.dart';
-import '../servicios/servicio_revision_animales.dart';
 import '../tema/tema_patitas.dart';
 
 class PantallaEditarFichaAnimal extends StatefulWidget {
   final AnimalModelo animal;
   final PerfilUsuarioModelo perfil;
   final bool correccionUnificada;
+  final bool datosPendientes;
+  final bool fotografiaPendiente;
   final String instrucciones;
 
   const PantallaEditarFichaAnimal({
@@ -27,6 +30,8 @@ class PantallaEditarFichaAnimal extends StatefulWidget {
     required this.animal,
     required this.perfil,
     this.correccionUnificada = false,
+    this.datosPendientes = true,
+    this.fotografiaPendiente = true,
     this.instrucciones = '',
   });
 
@@ -56,8 +61,11 @@ class _PantallaEditarFichaAnimalEstado
   String? _errorCorreccion;
 
   bool get _bloqueado => _guardando || _guardadoCorreccion != null;
+  bool get _puedeCambiarDatos =>
+      !widget.correccionUnificada || widget.datosPendientes;
   bool get _puedeCambiarFoto =>
       widget.correccionUnificada &&
+      widget.fotografiaPendiente &&
       ServicioFotografiasAnimales.permiteSustitucion(
         _animal,
         widget.perfil.idUsuario,
@@ -150,14 +158,19 @@ class _PantallaEditarFichaAnimalEstado
   }) {
     return TextFormField(
       controller: controlador,
-      enabled: habilitado && !_bloqueado,
+      enabled:
+          habilitado &&
+          !_bloqueado &&
+          (controlador == _motivo || _puedeCambiarDatos),
       maxLength: maximo,
       minLines: lineas,
       maxLines: lineas == 1 ? 1 : lineas + 2,
       textCapitalization: TextCapitalization.sentences,
       decoration: _decoracion(etiqueta, icono),
       validator: (valor) {
-        if (obligatorio && (valor == null || valor.trim().isEmpty)) {
+        if (obligatorio &&
+            (controlador == _motivo || _puedeCambiarDatos) &&
+            (valor == null || valor.trim().isEmpty)) {
           return 'Este campo es obligatorio.';
         }
 
@@ -186,7 +199,9 @@ class _PantallaEditarFichaAnimalEstado
             child: Text(opcion.isEmpty ? 'Sin especificar' : opcion),
           ),
       ],
-      onChanged: _bloqueado || _edicionLimitada ? null : alCambiar,
+      onChanged: _bloqueado || _edicionLimitada || !_puedeCambiarDatos
+          ? null
+          : alCambiar,
     );
   }
 
@@ -248,6 +263,8 @@ class _PantallaEditarFichaAnimalEstado
                   ? 'Esta ficha está aprobada. Solo puedes '
                         'modificar los datos permitidos sin '
                         'alterar la identidad del animal.'
+                  : widget.correccionUnificada
+                  ? 'Las correcciones quedarán registradas. El servidor comprobará la continuidad de la visita.'
                   : 'Las modificaciones quedarán registradas '
                         'en el historial. Una edición puede '
                         'invalidar la verificación física anterior.',
@@ -341,8 +358,6 @@ class _PantallaEditarFichaAnimalEstado
           ),
         ),
         if (nueva != null) const Text('Nueva fotografía seleccionada.'),
-        if (_guardadoCorreccion?.fotoConfirmada == true)
-          const Text('Fotografía guardada. No se volverá a subir.'),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: _bloqueado || _seleccionando || !_puedeCambiarFoto
@@ -386,6 +401,11 @@ class _PantallaEditarFichaAnimalEstado
       if (_guardadoCorreccion == null) {
         final foto = _fotoNueva;
         final cambiarDatos = _datosCambiaron;
+        if (cambiarDatos && !_puedeCambiarDatos) {
+          throw const ErrorAnimales(
+            'No hay observaciones de datos pendientes.',
+          );
+        }
         if (!cambiarDatos && foto == null) {
           throw const ErrorAnimales('No hay cambios para guardar.');
         }
@@ -415,7 +435,7 @@ class _PantallaEditarFichaAnimalEstado
             title: const Text('Guardar correcciones'),
             content: const Text(
               'Los cambios se registrarán en el historial. '
-              'Después deberás verificar la ficha actualizada.',
+              'Después se consultará la continuidad de la verificación.',
             ),
             actions: [
               TextButton(
@@ -444,8 +464,7 @@ class _PantallaEditarFichaAnimalEstado
           datos: cambiarDatos
               ? SolicitudEdicionFichaAnimal(
                   idAnimal: _animal.id,
-                  versionEsperada:
-                      _animal.versionFicha + (foto == null ? 0 : 1),
+                  versionEsperada: _animal.versionFicha,
                   nombre: _nombre.text.trim(),
                   especie: _especie,
                   raza: _raza.text.trim(),
@@ -462,14 +481,15 @@ class _PantallaEditarFichaAnimalEstado
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
-      final detalle = error is ErrorFotografiaAnimal
+      final detalle = error is ErrorCorreccionAnimal
+          ? error.mensaje
+          : error is ErrorFotografiaAnimal
           ? error.mensaje
           : ServicioAnimales.mensajeError(error);
       setState(() {
-        _errorCorreccion = _guardadoCorreccion?.fotoConfirmada == true
-            ? 'La fotografía se guardó; faltan los datos. Reintenta sin volver a subirla. $detalle'
-            : _guardadoCorreccion != null
-            ? 'No se confirmó el guardado completo. Reintenta o vuelve a la ficha para actualizarla. $detalle'
+        _errorCorreccion = _guardadoCorreccion != null
+            ? 'No se confirmó la corrección completa. '
+                  'Reintenta con la solicitud original. $detalle'
             : detalle;
       });
     } finally {
@@ -533,7 +553,9 @@ class _PantallaEditarFichaAnimalEstado
     });
 
     try {
-      await ServicioRevisionAnimales.editarDatos(solicitud);
+      _guardadoCorreccion ??= GuardadoCorreccionAnimal(datos: solicitud);
+
+      await _guardadoCorreccion!.guardar();
 
       if (!mounted) return;
 
@@ -543,7 +565,11 @@ class _PantallaEditarFichaAnimalEstado
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ServicioAnimales.mensajeError(error)),
+          content: Text(
+            error is ErrorCorreccionAnimal
+                ? error.mensaje
+                : ServicioAnimales.mensajeError(error),
+          ),
           backgroundColor: const Color(0xFF991B1B),
         ),
       );

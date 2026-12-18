@@ -38,7 +38,13 @@ abstract final class ServicioGeocercas {
       if (error.code == '42501') {
         return 'Tu sesión no tiene permiso para esta operación. Recarga tu perfil.';
       }
-      if (error.code == '40001') {
+      if (error.code == '40001' ||
+          error.code == '40P01' ||
+          error.code == '55P03') {
+        return 'No se pudo confirmar temporalmente la operaci\u00f3n. '
+            'Comprueba el estado de la zona antes de reintentar.';
+      }
+      if (error.code == 'PT409') {
         return 'La zona cambió mientras revisabas la ficha. Regresa y actualízala.';
       }
       if (error.code == '22023') {

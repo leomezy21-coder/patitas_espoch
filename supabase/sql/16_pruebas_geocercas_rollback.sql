@@ -5,7 +5,15 @@ SET LOCAL statement_timeout='60s';
 DO $$
 DECLARE z record; c record; punto extensions.geometry; admin_id uuid:=gen_random_uuid();
  general_id uuid:=gen_random_uuid(); personal_id uuid:=gen_random_uuid(); animal_id uuid:=gen_random_uuid();
+ animal_id_b uuid:=gen_random_uuid();
+ v_version bigint;
+ v_recomendacion uuid;
 BEGIN
+    PERFORM set_config(
+        'patitas_test_aud07.animal_id_b',
+        animal_id_b::text,
+        true
+    );
  IF (SELECT count(*) FROM privado.geocercas_rf11)<>19 THEN RAISE EXCEPTION 'No hay 19 geocercas'; END IF;
  FOR z IN SELECT zonas.*,g.nivel FROM public.zonas zonas JOIN privado.geocercas_rf11 g USING(id_zona) LOOP
   punto:=extensions.ST_PointOnSurface(z.geometria);
@@ -45,15 +53,263 @@ BEGIN
  -- Asignar roles antes de seleccionarlos.
  INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
  VALUES
-   (admin_id, 3, admin_id, true),
+   (admin_id, 2, admin_id, true),
+    (admin_id, 3, admin_id, true),
    (personal_id, 2, admin_id, true)
  ON CONFLICT (id_usuario, id_rol)
  DO UPDATE SET activo = true;
 
  UPDATE public.perfiles_usuario SET id_rol=3 WHERE id_usuario=admin_id;
  UPDATE public.perfiles_usuario SET id_rol=2 WHERE id_usuario=personal_id;
- INSERT INTO public.animales(id_animal,identificador,nombre,especie,caracteristicas_fisicas,registrado_por)
- VALUES(animal_id,'RF11-'||animal_id,'Prueba temporal RF11','Perro','Prueba que se revierte',general_id);
+     PERFORM set_config('request.jwt.claim.sub', general_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', general_id,
+            'role', 'service_role'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE service_role;
+
+    PERFORM public.registrar_animal_con_foto(
+        general_id,
+        animal_id,
+        'Prueba temporal RF11',
+        'Perro',
+        '',
+        'Macho',
+        'Prueba que se revierte',
+        'https://res.cloudinary.com/prueba/image/upload/rf11.png',
+        'patitas_espoch/animales/'
+            || general_id::text || '/'
+            || animal_id::text
+    );
+
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub', personal_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', personal_id,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.tomar_revision_animal(
+        animal_id, v_version
+    );
+
+    RESET ROLE;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_verificacion_fisica_animal(
+        animal_id,
+        v_version,
+        'verificada',
+        true,
+        true,
+        true,
+        'Verificacion temporal AUD07'
+    );
+
+    PERFORM public.emitir_recomendacion_revision_animal(
+        animal_id,
+        v_version,
+        'favorable',
+        'Recomendacion temporal AUD07',
+        NULL
+    );
+
+    RESET ROLE;
+
+    SELECT id_recomendacion INTO STRICT v_recomendacion
+    FROM public.recomendaciones_revision_animales
+    WHERE id_animal = animal_id;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id;
+
+    PERFORM set_config('request.jwt.claim.sub', admin_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', admin_id,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.decidir_revision_animal(
+        animal_id,
+        v_version,
+        v_recomendacion,
+        'aprobada',
+        'Aprobacion temporal AUD07',
+        NULL,
+        NULL
+    );
+
+    RESET ROLE;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.animales
+        WHERE id_animal = animal_id
+          AND revision_administrativa = 'aprobada'
+          AND activo IS TRUE
+          AND eliminado IS FALSE
+    ) THEN
+        RAISE EXCEPTION 'AUD07: ficha temporal no aprobada';
+    END IF;
+
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    PERFORM set_config('request.jwt.claims', '{}', true);
+
+PERFORM set_config('request.jwt.claim.sub', general_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', general_id,
+            'role', 'service_role'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE service_role;
+
+    PERFORM public.registrar_animal_con_foto(
+        general_id,
+        animal_id_b,
+        'Prueba temporal RF13',
+        'Perro',
+        '',
+        'Macho',
+        'Prueba que se revierte',
+        'https://res.cloudinary.com/prueba/image/upload/rf13.png',
+        'patitas_espoch/animales/'
+            || general_id::text || '/'
+            || animal_id_b::text
+    );
+
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub', personal_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', personal_id,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id_b;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.tomar_revision_animal(
+        animal_id_b, v_version
+    );
+
+    RESET ROLE;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id_b;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_verificacion_fisica_animal(
+        animal_id_b,
+        v_version,
+        'verificada',
+        true,
+        true,
+        true,
+        'Verificacion temporal AUD07'
+    );
+
+    PERFORM public.emitir_recomendacion_revision_animal(
+        animal_id_b,
+        v_version,
+        'favorable',
+        'Recomendacion temporal AUD07',
+        NULL
+    );
+
+    RESET ROLE;
+
+    SELECT id_recomendacion INTO STRICT v_recomendacion
+    FROM public.recomendaciones_revision_animales
+    WHERE id_animal = animal_id_b;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = animal_id_b;
+
+    PERFORM set_config('request.jwt.claim.sub', admin_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', admin_id,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.decidir_revision_animal(
+        animal_id_b,
+        v_version,
+        v_recomendacion,
+        'aprobada',
+        'Aprobacion temporal AUD07',
+        NULL,
+        NULL
+    );
+
+    RESET ROLE;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.animales
+        WHERE id_animal = animal_id_b
+          AND revision_administrativa = 'aprobada'
+          AND activo IS TRUE
+          AND eliminado IS FALSE
+    ) THEN
+        RAISE EXCEPTION 'AUD07: ficha temporal no aprobada';
+    END IF;
+
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    PERFORM set_config('request.jwt.claims', '{}', true);
  PERFORM set_config('rf11.admin',admin_id::text,true);
  PERFORM set_config('rf11.general',general_id::text,true);
  PERFORM set_config('rf11.personal',personal_id::text,true);
@@ -86,11 +342,15 @@ BEGIN
  BEGIN
   PERFORM public.asignar_zona_habitual(animal_id,NULL,NULL);
   RAISE EXCEPTION 'No detecto zona obsoleta';
- EXCEPTION WHEN serialization_failure THEN NULL; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 RESET ROLE;
 DO $$
-DECLARE animal_id uuid:=current_setting('rf11.animal')::uuid; sector uuid:=current_setting('rf11.sector')::uuid;
+DECLARE
+    animal_id_b uuid :=
+        current_setting(
+            'patitas_test_aud07.animal_id_b'
+        )::uuid; animal_id uuid:=current_setting('rf11.animal')::uuid; sector uuid:=current_setting('rf11.sector')::uuid;
  usuario uuid:=current_setting('rf11.general')::uuid; av uuid; otro uuid; punto extensions.geometry; r record;
 BEGIN
  SELECT extensions.ST_PointOnSurface(geometria) INTO punto FROM public.zonas WHERE id_zona=sector;
@@ -111,10 +371,74 @@ BEGIN
  IF (SELECT fuera_zona_habitual IS NOT NULL FROM public.avistamientos WHERE id_avistamiento=otro)
  THEN RAISE EXCEPTION 'Asignacion futura usada en reporte pasado'; END IF;
  -- Correccion de identidad por RF-13: la referencia anterior se borra, no se hereda.
- UPDATE public.avistamientos SET id_animal=NULL WHERE id_avistamiento=av;
+ -- RF13: la desvinculacion nula no esta permitida
+-- por el contrato actual de disponibilidad.
+
+BEGIN
+    UPDATE public.avistamientos
+    SET id_animal = NULL
+    WHERE id_avistamiento = av;
+
+    RAISE EXCEPTION
+        'AUD07-RF13-01: se permitio una identidad nula';
+
+EXCEPTION
+    WHEN SQLSTATE '22023' THEN
+        IF SQLERRM IS DISTINCT FROM
+            'La ficha debe estar activa y aprobada.'
+        THEN
+            RAISE;
+        END IF;
+END;
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM public.avistamientos
+    WHERE id_avistamiento = av
+      AND id_animal = animal_id
+) THEN
+    RAISE EXCEPTION
+        'AUD07-RF13-01: cambio residual tras rechazo';
+END IF;
+
+RAISE NOTICE 'AUD07-RF13-01: OK';
+
+-- RF13: reasignar a otra ficha aprobada.
+-- La nueva ficha no debe tener zona habitual.
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM public.animales
+    WHERE id_animal = animal_id_b
+      AND activo IS TRUE
+      AND eliminado IS FALSE
+      AND revision_administrativa = 'aprobada'
+      AND id_zona_habitual IS NULL
+) THEN
+    RAISE EXCEPTION
+        'AUD07-RF13-02: segunda ficha incorrecta';
+END IF;
+
+UPDATE public.avistamientos
+SET id_animal = animal_id_b
+WHERE id_avistamiento = av;
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM public.avistamientos
+    WHERE id_avistamiento = av
+      AND id_animal = animal_id_b
+) THEN
+    RAISE EXCEPTION
+        'AUD07-RF13-02: identidad no reasignada';
+END IF;
+
+RAISE NOTICE 'AUD07-RF13-02: OK';
  SELECT * INTO r FROM public.avistamientos WHERE id_avistamiento=av;
  IF r.id_zona_habitual_referencia IS NOT NULL OR r.fuera_zona_habitual IS NOT NULL OR r.dentro_campus IS DISTINCT FROM false
  THEN RAISE EXCEPTION 'Correccion de identidad conserva referencia incorrecta'; END IF;
+
+RAISE NOTICE 'AUD07-RF13-03: OK';
  IF has_function_privilege('anon','public.listar_geocercas()','EXECUTE') OR
  has_function_privilege('anon','public.asignar_zona_habitual(uuid,uuid,uuid)','EXECUTE') OR
  has_table_privilege('authenticated','privado.geocercas_rf11','INSERT,UPDATE,DELETE') THEN RAISE EXCEPTION 'Permisos incorrectos'; END IF;

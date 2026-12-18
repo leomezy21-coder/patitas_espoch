@@ -423,7 +423,7 @@ void main() {
             'p_id_zona': 'nueva',
             'p_zona_esperada': 'anterior',
           });
-          throw const PostgrestException(message: 'conflicto', code: '40001');
+          throw const PostgrestException(message: 'conflicto', code: 'PT409');
         },
       );
       await expectLater(

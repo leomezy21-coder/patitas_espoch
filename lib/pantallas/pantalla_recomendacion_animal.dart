@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
+import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../modelos/revision_animal_modelo.dart';
 import '../servicios/servicio_animales.dart';
@@ -70,23 +71,19 @@ class _PantallaRecomendacionAnimalEstado
     return respuesta;
   }
 
-  bool get _verificacionVigente {
-    if (_verificacion?['vigente'] != true) {
-      return false;
-    }
+  bool get _verificacionVigente =>
+      _datosVerificacion['realizado_por'] == widget.perfil.idUsuario &&
+      verificacionActualTrabajo(_animal, _verificacion ?? {});
 
-    final datos = _datosVerificacion;
-
-    return datos['realizado_por'] == widget.perfil.idUsuario &&
-        datos['ciclo_revision'] == _animal.cicloRevision &&
-        datos['version_ficha'] == _animal.versionFicha;
-  }
+  bool get _requiereConfirmacion =>
+      requiereConfirmacionObservacionesTrabajo(_animal, _verificacion ?? {});
 
   String get _resultadoVerificacion =>
       _datosVerificacion['resultado']?.toString() ?? '';
 
   bool get _permiteFavorable =>
-      _verificacionVigente && _resultadoVerificacion == 'verificada';
+      _verificacionVigente &&
+      (_resultadoVerificacion == 'verificada' || _requiereConfirmacion);
 
   bool get _esDesfavorable =>
       _recomendacion == TipoRecomendacionRevision.desfavorable;
@@ -231,8 +228,10 @@ class _PantallaRecomendacionAnimalEstado
       contenido: [
         _aviso(
           mensaje: _verificacionVigente
-              ? 'La verificación corresponde a tu usuario, '
-                    'al ciclo y a la versión actual de la ficha.'
+              ? _requiereConfirmacion
+                    ? 'Correcciones registradas. Confirma que las observaciones fueron resueltas antes de recomendar favorablemente.'
+                    : 'La verificación corresponde a tu usuario, '
+                          'al ciclo y a la versión actual de la ficha.'
               : 'No existe una verificación válida para tu '
                     'usuario y la versión actual de la ficha. '
                     'Debes realizar una nueva verificación.',
@@ -430,6 +429,7 @@ class _PantallaRecomendacionAnimalEstado
       versionEsperada: _animal.versionFicha,
       recomendacion: _recomendacion!,
       motivo: _motivo.text.trim(),
+      observacionesConfirmadas: _requiereConfirmacion && !_esDesfavorable,
       aspectosPendientes: _esDesfavorable
           ? _aspectosPendientes.text.trim()
           : null,
@@ -444,6 +444,7 @@ class _PantallaRecomendacionAnimalEstado
         content: Text(
           'Recomendación: '
           '${solicitud.recomendacion.etiqueta}.\n\n'
+          '${solicitud.observacionesConfirmadas ? 'Al confirmar, declaras que las observaciones de la visita original fueron resueltas y comprobadas.\n\n' : ''}'
           'La ficha pasará a pendiente de decisión. '
           'No podrás continuar editándola mientras '
           'el administrador evalúa la recomendación.',
@@ -456,7 +457,11 @@ class _PantallaRecomendacionAnimalEstado
 
           FilledButton(
             onPressed: () => Navigator.of(contexto).pop(true),
-            child: const Text('Enviar'),
+            child: Text(
+              solicitud.observacionesConfirmadas
+                  ? 'Confirmar y enviar'
+                  : 'Enviar',
+            ),
           ),
         ],
       ),

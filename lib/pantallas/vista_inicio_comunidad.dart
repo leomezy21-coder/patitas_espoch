@@ -22,7 +22,7 @@ import 'pantalla_reportes_animales.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Inicio comunitario y paneles de gestión según el rol activo.
-/// Los accesos de revisión comparten un único contador de fichas por atender.
+/// Inicio: revisión y decisiones administrativas con colas independientes.
 class VistaInicioComunidad extends StatelessWidget {
   final PerfilUsuarioModelo perfil;
   final int avatarId;
@@ -1081,6 +1081,24 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
     }
   }
 
+  Future<void> _abrirDecisionesPendientes() async {
+    if (!widget.perfil.activo ||
+        widget.perfil.rolActivo != RolUsuario.administrador) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PantallaReportesAnimales(
+          perfil: widget.perfil,
+          soloDecisionesPendientes: true,
+        ),
+      ),
+    );
+    if (mounted) {
+      _cargarAnimales();
+    }
+  }
+
   Future<void> _abrirRevisionAnimales() async {
     if (!widget.perfil.activo) return;
     await Navigator.of(context).push<void>(
@@ -1142,11 +1160,11 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
       key: const ValueKey('panel_inicio_administrador'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _construirBloqueAdministrador(context),
+        const SizedBox(height: 18),
         _construirBloquePersonalAutorizado(context),
         const SizedBox(height: 18),
         _construirBloqueUsuario(),
-        const SizedBox(height: 18),
-        _construirBloqueAdministrador(context),
       ],
     );
   }
@@ -1154,19 +1172,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
   Widget _construirBloqueAdministrador(BuildContext context) {
     return Container(
       key: const ValueKey('seccion_admin_administrador'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6E7CE),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEBD9C3), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: TemaPatitas.colorSombraCalida,
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.only(top: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1184,14 +1190,17 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
             button: true,
             enabled: widget.perfil.activo,
             child: Material(
-              color: const Color(0xFFFAF2E8),
+              color: const Color(0xFFFFFBF5),
+              elevation: 1,
+              shadowColor: TemaPatitas.colorSombraCalida,
+              clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFFEA1D24), width: 1.6),
+                borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: Color(0xFFEBD2B0), width: 1),
               ),
               child: InkWell(
                 key: const ValueKey('tarjeta_admin_asignacion_roles'),
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(20),
                 onTap: !widget.perfil.activo
                     ? null
                     : () async {
@@ -1205,21 +1214,21 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                         );
                       },
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 80),
+                  constraints: const BoxConstraints(minHeight: 68),
                   child: ExcludeSemantics(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 12,
+                        vertical: 10,
                       ),
                       child: Row(
                         children: [
                           Container(
-                            width: 42,
-                            height: 42,
+                            width: 48,
+                            height: 48,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8ABA6),
-                              borderRadius: BorderRadius.circular(12),
+                              color: const Color(0xFFF8D6CF),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                             child: const Icon(
                               Icons.manage_accounts_outlined,
@@ -1227,7 +1236,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                               color: Color(0xFF6B0909),
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 14),
                           const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1236,7 +1245,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                                 Text(
                                   'Asignación de roles',
                                   style: TextStyle(
-                                    fontSize: 16,
+                                    fontSize: 15.5,
                                     fontWeight: FontWeight.w800,
                                     color: TemaPatitas.colorMarronOscuro,
                                   ),
@@ -1245,7 +1254,7 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                                 Text(
                                   'Gestiona y asigna roles de usuario',
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 12.5,
                                     height: 1.25,
                                     color: TemaPatitas.colorTextoSecundario,
                                   ),
@@ -1256,8 +1265,8 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                           const SizedBox(width: 6),
                           const Icon(
                             Icons.chevron_right_rounded,
-                            size: 25,
-                            color: Color(0xFF9E1515),
+                            size: 22,
+                            color: TemaPatitas.colorVerdeOscuro,
                           ),
                         ],
                       ),
@@ -1266,6 +1275,26 @@ class _PanelInicioAdministradorEstado extends State<_PanelInicioAdministrador> {
                 ),
               ),
             ),
+          ),
+          const SizedBox(height: 10),
+          _TarjetaResumenPersonalAutorizado(
+            key: const ValueKey('tarjeta_admin_decisiones_pendientes'),
+            titulo: 'Decisiones pendientes',
+            subtitulo: 'Fichas con recomendación por resolver',
+            icono: Icons.gavel_rounded,
+            colorFondoIcono: const Color(0xFFF3E8FF),
+            colorIcono: const Color(0xFF6B21A8),
+            contadorReal: _animalesRevision == null
+                ? null
+                : fichasUnicasPorDecidir(
+                    _animalesRevision!,
+                    widget.perfil,
+                  ).length,
+            cargando: _cargandoAnimales,
+            habilitada:
+                widget.perfil.activo &&
+                widget.perfil.rolActivo == RolUsuario.administrador,
+            alPresionar: _abrirDecisionesPendientes,
           ),
         ],
       ),
@@ -1458,13 +1487,13 @@ class _AccesosRevisionInicio extends StatelessWidget {
             : 'tarjeta_pa_revision_fichas',
       ),
       titulo: 'Revisión de fichas',
-      subtitulo: 'Fichas por verificar, corregir o decidir',
+      subtitulo: 'Fichas por verificar, corregir o recomendar',
       icono: Icons.assignment_turned_in_outlined,
       colorFondoIcono: TemaPatitas.colorVerdeSalviaClaro,
       colorIcono: TemaPatitas.colorVerdeOscuro,
       contadorReal: lista == null
           ? null
-          : fichasUnicasPorAtender(lista, perfil).length,
+          : fichasUnicasPorRevisar(lista, perfil).length,
       cargando: cargando,
       habilitada: true,
       alPresionar: alAbrir,

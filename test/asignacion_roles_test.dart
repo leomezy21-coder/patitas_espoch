@@ -218,7 +218,7 @@ void main() {
     );
     expect(
       ServicioRoles.mensajeError(
-        const PostgrestException(message: 'x', code: '40001'),
+        const PostgrestException(message: 'x', code: 'PT409'),
       ),
       contains('Actualiza'),
     );

@@ -123,7 +123,7 @@ BEGIN
   BEGIN
     PERFORM public.asignar_rol_usuario(g, 2::smallint, 2::smallint);
     RAISE EXCEPTION 'No detecto rol obsoleto';
-  EXCEPTION WHEN serialization_failure THEN NULL;
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
   END;
 
   SELECT count(*) INTO v_total

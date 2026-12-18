@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
+import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../modelos/revision_animal_modelo.dart';
+import '../modelos/presentacion_revision_animal.dart';
 import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_revision_animales.dart';
 import '../tema/tema_patitas.dart';
@@ -33,6 +35,7 @@ class _PantallaDecisionAdministrativaAnimalEstado
 
   Map<String, dynamic>? _recomendacion;
   Map<String, dynamic>? _verificacion;
+  Map<String, String> _responsables = {};
 
   DecisionAdministrativaAnimal? _decision;
   CategoriaRechazoAnimal? _categoriaRechazo;
@@ -96,20 +99,20 @@ class _PantallaDecisionAdministrativaAnimalEstado
       (_tipoRecomendacion == 'favorable' ||
           _tipoRecomendacion == 'desfavorable');
 
-  bool get _verificacionVigente =>
-      _verificacion?['vigente'] == true &&
-      _datosVerificacion['ciclo_revision'] == _animal.cicloRevision &&
-      _datosVerificacion['version_ficha'] == _animal.versionFicha &&
-      _datosVerificacion['realizado_por'] == _animal.revisionAsignadaA &&
-      _datosVerificacion['id_verificacion'] != null &&
-      _datosVerificacion['id_verificacion'] ==
-          _datosRecomendacion['id_verificacion'];
+  bool get _verificacionVigente => evidenciaDecisionVigente(
+    _animal,
+    _verificacion ?? {},
+    _datosRecomendacion,
+  );
 
   bool get _puedeAprobar =>
+      _puedeDecidir &&
       _recomendacionVigente &&
-      _verificacionVigente &&
-      _tipoRecomendacion == 'favorable' &&
-      _resultadoVerificacion == 'verificada';
+      evidenciaPermiteAprobacion(
+        _animal,
+        _verificacion ?? {},
+        _datosRecomendacion,
+      );
 
   bool get _esDevolucion => _decision == DecisionAdministrativaAnimal.devuelta;
 
@@ -141,6 +144,7 @@ class _PantallaDecisionAdministrativaAnimalEstado
       _error = null;
       _recomendacion = null;
       _verificacion = null;
+      _responsables = {};
       _decision = null;
       _categoriaRechazo = null;
     });
@@ -151,9 +155,19 @@ class _PantallaDecisionAdministrativaAnimalEstado
         ServicioRevisionAnimales.obtenerVerificacion(_animal.id),
       ]);
 
+      Map<String, String> responsables = {};
+      try {
+        responsables =
+            await ServicioRevisionAnimales.obtenerResponsablesHistorial(
+              _animal.id,
+            );
+      } catch (_) {
+        // La ausencia de nombres no altera la vigencia de la evidencia.
+      }
       if (!mounted) return;
 
       setState(() {
+        _responsables = responsables;
         _recomendacion = respuestas[0];
         _verificacion = respuestas[1];
       });
@@ -320,14 +334,23 @@ class _PantallaDecisionAdministrativaAnimalEstado
               : Icons.warning_amber_rounded,
         ),
         const SizedBox(height: 16),
+        _dato(
+          'Emitida por',
+          nombreAutorRevision(
+            _datosRecomendacion['realizado_por'],
+            _responsables,
+          ),
+        ),
         _dato('Motivo de la recomendación', _datosRecomendacion['motivo']),
+        if (_datosRecomendacion['observaciones_resueltas_confirmadas'] == true)
+          _dato('Confirmación del responsable', 'Observaciones resueltas'),
         _dato(
           'Aspectos pendientes',
           _datosRecomendacion['aspectos_pendientes'],
         ),
         _dato(
           'Fecha de recomendación',
-          _datosRecomendacion['fecha_recomendacion'],
+          fechaHoraRevision(_datosRecomendacion['fecha_recomendacion']),
         ),
         Text(
           'Ciclo ${_animal.cicloRevision}'
@@ -343,7 +366,25 @@ class _PantallaDecisionAdministrativaAnimalEstado
       titulo: 'Verificación física',
       icono: Icons.fact_check_outlined,
       contenido: [
-        _dato('Resultado', _etiquetaVerificacion(_resultadoVerificacion)),
+        _dato(
+          'Resultado original',
+          _etiquetaVerificacion(_resultadoVerificacion),
+        ),
+        if (requiereConfirmacionObservacionesTrabajo(
+          _animal,
+          _verificacion ?? {},
+        ))
+          _dato(
+            'Continuidad',
+            'Correcciones completadas; visita original conservada',
+          ),
+        _dato(
+          'Verificada por',
+          nombreAutorRevision(
+            _datosVerificacion['realizado_por'],
+            _responsables,
+          ),
+        ),
         _dato(
           'Animal localizado',
           _respuestaBooleana(_datosVerificacion['animal_localizado']),
@@ -359,7 +400,7 @@ class _PantallaDecisionAdministrativaAnimalEstado
         _dato('Observaciones', _datosVerificacion['observaciones']),
         _dato(
           'Fecha de verificación',
-          _datosVerificacion['fecha_verificacion'],
+          fechaHoraRevision(_datosVerificacion['fecha_verificacion']),
         ),
       ],
     );

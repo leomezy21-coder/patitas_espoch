@@ -95,7 +95,7 @@ BEGIN
   BEGIN
     PERFORM public.asignar_rol_usuario(g,2::smallint,2::smallint);
     RAISE EXCEPTION 'No detecto rol obsoleto';
-  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
   -- Asignacion de personal sin cambiar el rol seleccionado.
   fila:=public.asignar_rol_usuario(g,2::smallint,1::smallint);
 

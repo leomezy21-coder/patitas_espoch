@@ -1,3 +1,6 @@
+import '../servicios/guardado_correccion_animal.dart';
+import '../servicios/servicio_correccion_animal.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -33,6 +36,7 @@ class _PantallaSustituirFotografiaAnimalState
 
   Uint8List? _fotografia;
   SolicitudSustitucionFotografia? _solicitud;
+  GuardadoCorreccionAnimal? _guardadoCorreccion;
 
   bool _seleccionando = false;
   bool _guardando = false;
@@ -188,7 +192,9 @@ class _PantallaSustituirFotografiaAnimalState
         );
       }
 
-      await ServicioFotografiasAnimales.sustituir(_solicitud!);
+      _guardadoCorreccion ??= GuardadoCorreccionAnimal(fotografia: _solicitud!);
+
+      await _guardadoCorreccion!.guardar();
 
       if (!mounted) return;
 
@@ -204,10 +210,12 @@ class _PantallaSustituirFotografiaAnimalState
       if (!mounted) return;
 
       setState(() {
-        _error = error is ErrorFotografiaAnimal
+        _error = error is ErrorCorreccionAnimal
+            ? error.mensaje
+            : error is ErrorFotografiaAnimal
             ? error.mensaje
             : 'No se pudo confirmar la sustitución. '
-                  'Comprueba la ficha antes de continuar.';
+                  'Reintenta con la misma solicitud.';
       });
     } finally {
       if (mounted) {

@@ -39,8 +39,7 @@ class ServicioGobernanza {
     caseSensitive: false,
   );
 
-  static bool esUuidValido(String valor) =>
-      _patronUuid.hasMatch(valor.trim());
+  static bool esUuidValido(String valor) => _patronUuid.hasMatch(valor.trim());
 
   // PostgreSQL no admite el carácter NUL dentro de un texto.
   static String normalizarMotivo(String motivo) =>
@@ -194,6 +193,9 @@ class ServicioGobernanza {
         case 'PGRST202':
         case '42883':
           return 'El módulo administrativo todavía no está configurado en el servidor.';
+        case 'PT409':
+          return 'La decisi\u00f3n cambi\u00f3. Actualiza las solicitudes antes de reintentar.';
+        case '40001':
         case '55P03':
         case '40P01':
           return 'Hay otra operación en curso. Actualiza antes de reintentar.';

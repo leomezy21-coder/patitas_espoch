@@ -126,6 +126,7 @@ class _PantallaHistorialFichaAnimalState
     'devolucion': 'Devolución para correcciones',
     'rechazo': 'Rechazo administrativo',
     'reapertura': 'Reapertura de ficha',
+    'reapertura_verificacion': 'Reapertura de verificación',
     'cambio_estado': 'Cambio de estado',
     'verificada': 'Verificada',
     'con_observaciones': 'Con observaciones',

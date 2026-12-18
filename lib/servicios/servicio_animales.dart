@@ -161,9 +161,13 @@ abstract final class ServicioAnimales {
         return 'La operación no está permitida en el estado actual. '
             'Revisa si existen operaciones pendientes y actualiza la ficha.';
       }
-      if (error.code == '55P03' ||
-          error.code == '40001' ||
-          error.code == '40P01') {
+      if (error.code == '40001' ||
+          error.code == '40P01' ||
+          error.code == '55P03') {
+        return 'No se pudo confirmar temporalmente la operaci\u00f3n. '
+            'Comprueba el estado de la ficha antes de reintentar.';
+      }
+      if (error.code == 'PT409') {
         return 'La ficha está siendo modificada. Actualiza antes de reintentar.';
       }
       if (error.code == 'PGRST202' || error.code == '42883') {

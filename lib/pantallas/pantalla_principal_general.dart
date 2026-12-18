@@ -1703,6 +1703,7 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     );
   }
 
+  /// Panel especifico habilitado para el rol `administrador`.
   /// Panel especifico habilitado para el rol `personal_autorizado`.
   Widget _construirVistaGestionPersonalAutorizado() {
     return ListView(
@@ -1770,8 +1771,8 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
     );
   }
 
-  /// Panel especifico habilitado para el rol `administrador`.
   Widget _construirVistaPanelAdministrador() {
+    final perfil = _resultadoPerfil!.perfil!;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -1779,28 +1780,20 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
           icono: Icons.admin_panel_settings_outlined,
           etiquetaRol: 'Rol: ${RolUsuario.administrador.etiquetaVisible}',
           titulo: 'Panel Administrativo del Sistema',
-          subtitulo: 'Revisión administrativa de registros y funciones de administración de usuarios, roles, zonas, incidencias y servicios conectados.',
+          subtitulo:
+              'Gestiona usuarios, fichas e incidencias desde un solo lugar.',
         ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => PantallaReportesAnimales(
-                perfil: _resultadoPerfil!.perfil!,
-                iniciarPorAtender: true,
-              ),
-            ),
-          ),
-          icon: const Icon(Icons.fact_check_outlined),
-          label: const Text('Revisión de fichas'),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: () async {
+        _encabezadoSeccionAdmin('Usuarios y permisos'),
+        _accesoPanelAdmin(
+          clave: 'admin_asignacion_roles',
+          icono: Icons.manage_accounts_outlined,
+          titulo: 'Asignación de roles',
+          descripcion: 'Gestionar permisos de usuarios',
+          alPresionar: () async {
             final revisarPerfil = await Navigator.of(context).push<bool>(
               MaterialPageRoute<bool>(
                 builder: (_) => PantallaAsignacionRoles(
-                  perfil: _resultadoPerfil!.perfil!,
+                  perfil: perfil,
                   alRevisarPerfil: _volverDeGobernanza,
                 ),
               ),
@@ -1809,41 +1802,127 @@ class _PantallaPrincipalGeneralEstado extends State<PantallaPrincipalGeneral>
               await _volverDeGobernanza();
             }
           },
-          icon: const Icon(Icons.manage_accounts_outlined),
-          label: const Text('Asignación de roles'),
         ),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const ValueKey('boton_admin_incidencias'),
-          style: estiloBotonPrimarioNaranja(),
-          onPressed: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  PantallaGestionIncidencias(perfil: _resultadoPerfil!.perfil!),
+        _accesoPanelAdmin(
+          clave: 'admin_gobernanza',
+          icono: Icons.admin_panel_settings_outlined,
+          titulo: 'Gobernanza administrativa',
+          descripcion: 'Consultar solicitudes y gestión de administradores',
+          alPresionar: () async {
+            await Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => PantallaGobernanza(
+                  idAdministrador: perfil.idUsuario,
+                  alRevisarPerfil: _volverDeGobernanza,
+                ),
+              ),
+            );
+            if (mounted) await _volverDeGobernanza();
+          },
+        ),
+        _encabezadoSeccionAdmin('Gestión de animales'),
+        _accesoPanelAdmin(
+          clave: 'admin_decisiones_pendientes',
+          icono: Icons.gavel_outlined,
+          titulo: 'Decisiones pendientes',
+          descripcion: 'Resolver fichas con recomendación',
+          alPresionar: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => PantallaReportesAnimales(
+                perfil: perfil,
+                soloDecisionesPendientes: true,
+              ),
             ),
           ),
-          icon: const Icon(Icons.warning_amber_rounded),
-          label: const Text('Supervisar incidencias'),
         ),
-        const SizedBox(height: 12),
-        _construirTarjetaPermisoRol(
-          categoria: 'Comunidad y Accesos',
-          titulo: 'Gestión de Usuarios y Roles Institucionales',
-          descripcion: 'Administración de perfiles institucionales y asignación de personal autorizado. Los cambios administrativos requieren gobernanza.',
+        _accesoPanelAdmin(
+          clave: 'admin_revision_fichas',
+          icono: Icons.fact_check_outlined,
+          titulo: 'Revisión de fichas',
+          descripcion: 'Consultar fichas y su proceso de revisión',
+          alPresionar: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => PantallaReportesAnimales(
+                perfil: perfil,
+                iniciarPorAtender: true,
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: 12),
-        _construirTarjetaPermisoRol(
-          categoria: 'Catálogo y Territorio',
-          titulo: 'Revisión de Animales, Códigos QR y Zonas',
-          descripcion: 'Revisión de los datos básicos y fotografías de animales, administración del contenido QR identificativo en cada ficha y gestión planificada de zonas del campus. La vacunación y el comportamiento los valida el personal autorizado.',
-        ),
-        const SizedBox(height: 12),
-        _construirTarjetaPermisoRol(
-          categoria: 'Servicios e Incidencias',
-          titulo: 'Supervisión de Incidencias y Servicios Integrados',
-          descripcion: 'Seguimiento de incidencias sincronizadas con notificaciones móviles, Telegram y reportes institucionales.',
+        _encabezadoSeccionAdmin('Supervisión'),
+        _accesoPanelAdmin(
+          clave: 'boton_admin_incidencias',
+          icono: Icons.warning_amber_rounded,
+          titulo: 'Supervisar incidencias',
+          descripcion: 'Consultar y gestionar incidencias reportadas',
+          alPresionar: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => PantallaGestionIncidencias(perfil: perfil),
+            ),
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _encabezadoSeccionAdmin(String titulo) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
+      child: Text(
+        titulo,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+          color: TemaPatitas.colorMarronOscuro,
+        ),
+      ),
+    );
+  }
+
+  Widget _accesoPanelAdmin({
+    required String clave,
+    required IconData icono,
+    required String titulo,
+    required String descripcion,
+    required VoidCallback alPresionar,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: TemaPatitas.colorSuperficie,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: TemaPatitas.colorBordeCampo),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          key: ValueKey(clave),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 4,
+          ),
+          leading: CircleAvatar(
+            backgroundColor: TemaPatitas.colorDuraznoClaro,
+            foregroundColor: TemaPatitas.colorMarronOscuro,
+            child: Icon(icono),
+          ),
+          title: Text(
+            titulo,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(descripcion),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            final actual = _resultadoPerfil?.perfil;
+            if (actual == null ||
+                !actual.activo ||
+                actual.rolActivo != RolUsuario.administrador) {
+              return;
+            }
+            alPresionar();
+          },
+        ),
+      ),
     );
   }
 

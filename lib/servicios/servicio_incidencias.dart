@@ -55,6 +55,11 @@ abstract final class ServicioIncidencias {
         case '42501':
           return 'Tu cuenta no tiene una sesión activa con permisos para realizar esta acción sobre incidencias.';
         case '40001':
+        case '40P01':
+        case '55P03':
+          return 'No se pudo confirmar temporalmente la operaci\u00f3n. '
+              'Comprueba el estado de la incidencia antes de reintentar.';
+        case 'PT409':
           return 'El estado de la incidencia cambió recientemente. Recarga la información e inténtalo nuevamente.';
         case '22023':
           return error.message.isNotEmpty
@@ -118,9 +123,7 @@ class ProveedorIncidenciasSupabase implements ProveedorIncidencias {
       );
     }
     if (!solicitud.coordenadasValidas) {
-      throw const ErrorIncidencias(
-        'Las coordenadas adjuntas no son válidas.',
-      );
+      throw const ErrorIncidencias('Las coordenadas adjuntas no son válidas.');
     }
 
     try {
@@ -155,15 +158,13 @@ class ProveedorIncidenciasSupabase implements ProveedorIncidencias {
     final filtroEstado = soloActivas ? 'activas' : estado?.codigoBd;
 
     try {
-      final respuesta = await _rpc(
-        'listar_incidencias',
-        <String, dynamic>{
-          'p_estado': filtroEstado,
-          'p_id_animal':
-              (animalLimpio == null || animalLimpio.isEmpty) ? null : animalLimpio,
-          'p_limite': 50,
-        },
-      );
+      final respuesta = await _rpc('listar_incidencias', <String, dynamic>{
+        'p_estado': filtroEstado,
+        'p_id_animal': (animalLimpio == null || animalLimpio.isEmpty)
+            ? null
+            : animalLimpio,
+        'p_limite': 50,
+      });
       if (respuesta is! List) throw const FormatException();
       final resultado = <IncidenciaModelo>[];
       for (final item in respuesta) {
@@ -182,16 +183,13 @@ class ProveedorIncidenciasSupabase implements ProveedorIncidencias {
   Future<IncidenciaModelo> obtenerDetalle(String idIncidencia) async {
     final idLimpio = idIncidencia.trim();
     if (idLimpio.isEmpty) {
-      throw const ErrorIncidencias(
-        'Identificador de incidencia obligatorio.',
-      );
+      throw const ErrorIncidencias('Identificador de incidencia obligatorio.');
     }
 
     try {
-      final datos = await _rpc(
-        'obtener_detalle_incidencia',
-        <String, dynamic>{'p_id_incidencia': idLimpio},
-      );
+      final datos = await _rpc('obtener_detalle_incidencia', <String, dynamic>{
+        'p_id_incidencia': idLimpio,
+      });
       if (datos is! Map) throw const FormatException();
       final incidencia = IncidenciaModelo.desdeMapa(
         Map<String, dynamic>.from(datos),
@@ -211,9 +209,7 @@ class ProveedorIncidenciasSupabase implements ProveedorIncidencias {
   }) async {
     final idLimpio = idIncidencia.trim();
     if (idLimpio.isEmpty) {
-      throw const ErrorIncidencias(
-        'Identificador de incidencia obligatorio.',
-      );
+      throw const ErrorIncidencias('Identificador de incidencia obligatorio.');
     }
 
     if (estadoActual.siguienteEstado != nuevoEstado) {

@@ -21,7 +21,7 @@ export function tipoFotografia(bytes) {
 }
 export async function firmaCloudinary(parametros, secreto) {
   const texto=Object.keys(parametros).sort().map((k)=>`${k}=${parametros[k]}`).join('&')+secreto;
-  const hash=await crypto.subtle.digest('SHA-1',new TextEncoder().encode(texto));
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(texto));
   return [...new Uint8Array(hash)].map((b)=>b.toString(16).padStart(2,'0')).join('');
 }
 export function validarRespuestaFoto(datos,publicId,nube) {

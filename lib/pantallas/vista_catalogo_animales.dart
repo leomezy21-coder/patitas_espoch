@@ -9,6 +9,7 @@ import '../modelos/animal_modelo.dart';
 import '../modelos/atencion_revision_animal.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
+import '../servicios/servicio_revision_animales.dart';
 import '../tema/tema_patitas.dart';
 import 'pantalla_ficha_animal.dart';
 
@@ -27,6 +28,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
   final bool revisionCompleta;
   final bool soloMisRevisiones;
   final bool iniciarPorAtender;
+  final bool soloDecisionesPendientes;
   final SeccionRevisionAnimal seccionInicialRevision;
   const VistaCatalogoAnimales({
     super.key,
@@ -41,6 +43,7 @@ class VistaCatalogoAnimales extends StatefulWidget {
     this.revisionCompleta = false,
     this.soloMisRevisiones = false,
     this.iniciarPorAtender = false,
+    this.soloDecisionesPendientes = false,
     this.seccionInicialRevision = SeccionRevisionAnimal.pendientes,
   });
 
@@ -66,6 +69,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   final TextEditingController _controladorBusqueda = TextEditingController();
   final ScrollController _controladorLista = ScrollController();
   List<AnimalModelo> _todosLosAnimales = const [];
+  Map<String, String> _nombresResponsables = const {};
   bool _cargando = false;
   String? _error;
   int _consulta = 0;
@@ -98,7 +102,30 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         soloPropios: widget.soloPropios,
       );
       if (mounted && consulta == _consulta) {
-        setState(() => _todosLosAnimales = datos);
+        setState(() {
+          _todosLosAnimales = datos;
+          _nombresResponsables = const {};
+        });
+        if (_estiloRevision) {
+          // Solo fichas asignadas a otra persona, visibles en este listado.
+          final ids = datos
+              .where(
+                (animal) =>
+                    !animal.esDemostracion &&
+                    animal.tieneRevisionAsignada &&
+                    !animal.revisionAsignadaAlUsuario(widget.perfil!.idUsuario),
+              )
+              .map((animal) => animal.id);
+          try {
+            final nombres =
+                await ServicioRevisionAnimales.obtenerResponsablesBandeja(ids);
+            if (mounted && consulta == _consulta) {
+              setState(() => _nombresResponsables = nombres);
+            }
+          } catch (_) {
+            // La consulta de nombres es auxiliar. No bloquea la revisión.
+          }
+        }
       }
     } catch (error) {
       if (mounted && consulta == _consulta) {
@@ -116,7 +143,13 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   bool get _revisionUnificada =>
       _estiloRevision && widget.iniciarPorAtender && !widget.soloMisRevisiones;
 
+  bool get _separarDecisiones => _revisionUnificada && _esAdministradorCatalogo;
+
   bool _coincideRevision(AnimalModelo animal) {
+    if (widget.soloDecisionesPendientes) {
+      return _esAdministradorCatalogo && animal.permiteDecisionAdministrativa;
+    }
+    if (_separarDecisiones && animal.estaPendienteDecision) return false;
     if (!_estiloRevision || widget.soloMisRevisiones) return true;
     if (!_revisionUnificada) return _seccionRevision.contiene(animal);
     final perfil = widget.perfil!;
@@ -211,6 +244,12 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   List<AnimalModelo> get _animalesBase {
+    if (widget.soloDecisionesPendientes) {
+      if (!_esAdministradorCatalogo || !_estiloRevision) {
+        return const <AnimalModelo>[];
+      }
+      return fichasUnicasPorDecidir(_todosLosAnimales, widget.perfil!);
+    }
     if (widget.soloMisRevisiones) {
       if (!_estiloRevision) {
         return const <AnimalModelo>[];
@@ -239,11 +278,14 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
 
     if (_revisionUnificada) {
       if (_filtroRevision == _FiltroRevisionUnificada.porAtender) {
-        return fichasUnicasPorAtender(_todosLosAnimales, widget.perfil!);
+        return _separarDecisiones
+            ? fichasUnicasPorRevisar(_todosLosAnimales, widget.perfil!)
+            : fichasUnicasPorAtender(_todosLosAnimales, widget.perfil!);
       }
       return <String, AnimalModelo>{
         for (final animal in _todosLosAnimales)
           if (!animal.esDemostracion &&
+              (!_separarDecisiones || !animal.estaPendienteDecision) &&
               SeccionRevisionAnimal.desdeAnimal(animal) != null)
             animal.id: animal,
       }.values.toList();
@@ -313,10 +355,12 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         oldWidget.revisionCompleta != widget.revisionCompleta ||
         oldWidget.seccionInicialRevision != widget.seccionInicialRevision ||
         oldWidget.soloMisRevisiones != widget.soloMisRevisiones ||
-        oldWidget.iniciarPorAtender != widget.iniciarPorAtender;
+        oldWidget.iniciarPorAtender != widget.iniciarPorAtender ||
+        oldWidget.soloDecisionesPendientes != widget.soloDecisionesPendientes;
 
     if (cambioPerfil || cambioModo) {
       _consulta++;
+      _nombresResponsables = const {};
       _mostrarArchivadas = false;
       _seccionRevision = widget.seccionInicialRevision;
       _filtroRevision = _FiltroRevisionUnificada.porAtender;
@@ -329,6 +373,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
       }
     } else if (oldWidget.animales != widget.animales) {
       _consulta++;
+      _nombresResponsables = const {};
       _todosLosAnimales = widget.animales ?? const [];
       _cargando = false;
       _error = null;
@@ -828,6 +873,12 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Widget _resumenRevision() {
+    if (widget.soloDecisionesPendientes) {
+      return const Text(
+        'Consulta la verificación y la recomendación antes de tomar una decisión.',
+        style: TextStyle(color: TemaPatitas.colorTextoSecundario),
+      );
+    }
     if (_revisionUnificada) return _resumenRevisionUnificada();
     final base = _animalesBase
         .where((animal) => SeccionRevisionAnimal.desdeAnimal(animal) != null)
@@ -920,6 +971,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
         .where(
           (animal) =>
               !animal.esDemostracion &&
+              (!_separarDecisiones || !animal.estaPendienteDecision) &&
               SeccionRevisionAnimal.desdeAnimal(animal) != null,
         )
         .toList();
@@ -961,6 +1013,14 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           SelectorSeccionesRevision(
             animales: base,
             seleccionada: _seccionRevision,
+            secciones: _separarDecisiones
+                ? SeccionRevisionAnimal.values
+                      .where(
+                        (seccion) =>
+                            seccion != SeccionRevisionAnimal.pendientesDecision,
+                      )
+                      .toList()
+                : SeccionRevisionAnimal.values,
             alSeleccionar: (seccion) {
               if (_gestionEnCurso) return;
               setState(() => _seccionRevision = seccion);
@@ -1397,6 +1457,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
           animal: animal,
           perfil: widget.perfil!,
           modoTarjeta: true,
+          nombreResponsable: _nombresResponsables[animal.revisionAsignadaA],
           alConsultarTarjeta: () => _abrirFicha(animal),
           opcionesAdministrativas: [
             if (_puedeArchivarDesdeCatalogo(animal))
@@ -1426,6 +1487,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
       return TarjetaRevisionAnimal(
         animal: animal,
         idUsuarioActual: widget.perfil?.idUsuario,
+        nombreResponsable: _nombresResponsables[animal.revisionAsignadaA],
         procesando: _gestionEnCurso,
         alConsultar: _gestionEnCurso ? null : () => _abrirFicha(animal),
       );
@@ -1636,6 +1698,14 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
   }
 
   Widget _construirEstadoVacio() {
+    if (widget.soloDecisionesPendientes &&
+        _terminoBusqueda.trim().isEmpty &&
+        _filtroEspecie == 'Todos') {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: Text('No hay fichas pendientes de decisión.')),
+      );
+    }
     if (_revisionUnificada &&
         _terminoBusqueda.trim().isEmpty &&
         _filtroEspecie == 'Todos' &&

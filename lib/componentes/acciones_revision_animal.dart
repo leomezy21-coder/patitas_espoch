@@ -25,6 +25,7 @@ class AccionesRevisionAnimal extends StatefulWidget {
   final VoidCallback? alActualizar;
   final bool mostrarAccesoRevision;
   final bool modoTarjeta;
+  final String? nombreResponsable;
   final EtapaTrabajoRevision? etapaTrabajo;
   final VoidCallback? alEjecutarEtapa;
   final VoidCallback? alConsultarTarjeta;
@@ -37,6 +38,7 @@ class AccionesRevisionAnimal extends StatefulWidget {
     this.alActualizar,
     this.mostrarAccesoRevision = true,
     this.modoTarjeta = false,
+    this.nombreResponsable,
     this.etapaTrabajo,
     this.alEjecutarEtapa,
     this.alConsultarTarjeta,
@@ -623,6 +625,7 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
       return TarjetaRevisionAnimal(
         animal: _animal,
         idUsuarioActual: widget.perfil.idUsuario,
+        nombreResponsable: widget.nombreResponsable,
         alConsultar: widget.alConsultarTarjeta,
         acciones: [if (_mostrarAcciones && _ocupado) _indicadorProcesando()],
       );
@@ -681,6 +684,7 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
     return TarjetaRevisionAnimal(
       animal: _animal,
       idUsuarioActual: widget.perfil.idUsuario,
+      nombreResponsable: widget.nombreResponsable,
       alConsultar: widget.alConsultarTarjeta,
       menuContextual: opciones.isEmpty
           ? null

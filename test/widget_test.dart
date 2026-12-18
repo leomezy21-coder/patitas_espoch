@@ -1159,6 +1159,22 @@ void main() {
       expect(find.textContaining('Rol: Administrador'), findsOneWidget);
       expect(find.text('Admin'), findsOneWidget);
       expect(find.text('Panel Administrativo del Sistema'), findsOneWidget);
+      final rolesAdmin = find.byKey(const ValueKey('admin_asignacion_roles'));
+      final gobernanzaAdmin = find.byKey(const ValueKey('admin_gobernanza'));
+      final decisionesAdmin = find.byKey(
+        const ValueKey('admin_decisiones_pendientes'),
+      );
+      expect(rolesAdmin, findsOneWidget);
+      expect(gobernanzaAdmin, findsOneWidget);
+      expect(decisionesAdmin, findsOneWidget);
+      expect(
+        tester.getTopLeft(rolesAdmin).dy,
+        lessThan(tester.getTopLeft(gobernanzaAdmin).dy),
+      );
+      expect(
+        tester.getTopLeft(gobernanzaAdmin).dy,
+        lessThan(tester.getTopLeft(decisionesAdmin).dy),
+      );
 
       // Al volver a usuario_general desde la pestaña de rol y recargar rol, elimina la pestaña extra y vuelve a Inicio
       proveedorPersonal.rolSimulado = RolUsuario.usuarioGeneral;
@@ -1322,6 +1338,20 @@ void main() {
       expect(
         find.byKey(const ValueKey('tarjeta_admin_revision_fichas')),
         findsOneWidget,
+      );
+      expect(
+        tester
+            .getBottomLeft(
+              find.byKey(const ValueKey('tarjeta_admin_asignacion_roles')),
+            )
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('tarjeta_admin_revision_fichas')),
+              )
+              .dy,
+        ),
       );
       for (final acceso in [
         'boton_admin_reportar_avistamiento',

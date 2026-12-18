@@ -76,6 +76,7 @@ SELECT jsonb_build_object(
 -- Para ejecutar en una base de datos de pruebas aislada, descomentar la linea
 -- `SET LOCAL patitas.entorno_pruebas_aislado = 'autorizado';` dentro de BEGIN.
 -- =============================================================================
+
 /*
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -122,6 +123,7 @@ BEGIN
     (id_usuario,id_rol,asignado_por,activo)
   VALUES
     (u_personal,2,u_admin,true),
+    (u_admin,2,u_admin,true),
     (u_admin,3,u_admin,true)
   ON CONFLICT (id_usuario,id_rol)
   DO UPDATE SET activo=true;
@@ -176,9 +178,22 @@ BEGIN
   END IF;
 
   -- Registrar animal visible para el catalogo y un segundo animal que se marcara inactivo
-  PERFORM public.registrar_animal_con_foto(
-    u_personal,
-    id_animal_activo,
+      PERFORM set_config('request.jwt.claim.sub', u_personal::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', u_personal,
+            'role', 'service_role'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE service_role;
+
+    PERFORM public.registrar_animal_con_foto(
+        u_personal,
+        id_animal_activo,
     'Canela Prueba Incidencias',
     'Perro',
     'Mestizo',
@@ -200,7 +215,13 @@ BEGIN
     'patitas_espoch/animales/' || u_personal::text || '/' || id_animal_inactivo::text
   );
 
-  UPDATE public.animales
+  RESET ROLE;
+
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    PERFORM set_config('request.jwt.claims', '{}', true);
+
+    UPDATE public.animales
      SET activo = false
    WHERE id_animal = id_animal_inactivo;
   IF NOT FOUND THEN
@@ -210,26 +231,110 @@ END $$;
 
 -- 0. Aprobar administrativamente id_animal_activo como administrador autenticado
 --    y verificar que cumple las condiciones de visibilidad de RF-15.
-SELECT set_config('request.jwt.claim.sub', current_setting('patitas_test_inc.admin'), true);
-SET LOCAL ROLE authenticated;
-
 DO $$
+DECLARE
+    v_personal uuid := current_setting('patitas_test_inc.personal')::uuid;
+    v_admin uuid := current_setting('patitas_test_inc.admin')::uuid;
+    v_animal uuid := current_setting('patitas_test_inc.animal_activo')::uuid;
+    v_version bigint;
+    v_recomendacion uuid;
 BEGIN
-  PERFORM public.revisar_registro_animal(
-    current_setting('patitas_test_inc.animal_activo')::uuid,
-    'aprobada',
-    'Registro verificado para pruebas de incidencias.'
-  );
+    PERFORM set_config('request.jwt.claim.sub', v_personal::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', v_personal,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
 
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.animales a
-    WHERE a.id_animal = current_setting('patitas_test_inc.animal_activo')::uuid
-      AND a.activo IS TRUE
-      AND a.revision_administrativa = 'aprobada'
-  ) THEN
-    RAISE EXCEPTION 'El animal de prueba no quedo activo y aprobado administrativamente.';
-  END IF;
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = v_animal;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.tomar_revision_animal(
+        v_animal, v_version
+    );
+
+    RESET ROLE;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = v_animal;
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.registrar_verificacion_fisica_animal(
+        v_animal,
+        v_version,
+        'verificada',
+        true,
+        true,
+        true,
+        'Verificacion temporal AUD07'
+    );
+
+    PERFORM public.emitir_recomendacion_revision_animal(
+        v_animal,
+        v_version,
+        'favorable',
+        'Recomendacion temporal AUD07',
+        NULL
+    );
+
+    RESET ROLE;
+
+    SELECT id_recomendacion INTO STRICT v_recomendacion
+    FROM public.recomendaciones_revision_animales
+    WHERE id_animal = v_animal;
+
+    SELECT version_ficha INTO STRICT v_version
+    FROM public.animales
+    WHERE id_animal = v_animal;
+
+    PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object(
+            'sub', v_admin,
+            'role', 'authenticated'
+        )::text,
+        true
+    );
+
+    SET LOCAL ROLE authenticated;
+
+    PERFORM public.decidir_revision_animal(
+        v_animal,
+        v_version,
+        v_recomendacion,
+        'aprobada',
+        'Aprobacion temporal AUD07',
+        NULL,
+        NULL
+    );
+
+    RESET ROLE;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.animales
+        WHERE id_animal = v_animal
+          AND revision_administrativa = 'aprobada'
+          AND activo IS TRUE
+          AND eliminado IS FALSE
+    ) THEN
+        RAISE EXCEPTION 'AUD07: ficha temporal no aprobada';
+    END IF;
+
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    PERFORM set_config('request.jwt.claims', '{}', true);
 END $$;
 
 RESET ROLE;
@@ -395,7 +500,7 @@ RESET ROLE;
 --    - Consulta todas las incidencias y valida filtros.
 --    - Rechaza salto directo reportada -> resuelta (22023).
 --    - Avanza reportada -> en_atencion registrando id_usuario_responsable = u_personal.
---    - Rechaza retroceso en_atencion -> reportada (22023) y estado esperado obsoleto (40001).
+--    - Rechaza retroceso en_atencion -> reportada (22023) y estado esperado obsoleto (PT409).
 SELECT set_config('request.jwt.claim.sub', current_setting('patitas_test_inc.personal'), true);
 SET LOCAL ROLE authenticated;
 
@@ -456,7 +561,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
-  -- Reintento con estado_esperado desactualizado ('reportada') debe fallar con 40001
+  -- Reintento con estado_esperado desactualizado ('reportada') debe fallar con PT409
   BEGIN
     PERFORM public.actualizar_estado_incidencia(
       current_setting('patitas_test_inc.inc_1')::uuid,
@@ -464,7 +569,7 @@ BEGIN
       'en_atencion'
     );
     RAISE EXCEPTION 'Permitio transicion duplicada con estado esperado obsoleto.';
-  EXCEPTION WHEN serialization_failure THEN NULL;
+  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
   END;
 END $$;
 

@@ -65,13 +65,14 @@ abstract final class ServicioRoles {
       switch (error.code) {
         case '42501':
           return 'Solo un administrador activo puede gestionar roles. Regresa y recarga tu perfil.';
-        case '40001':
+        case 'PT409':
           return 'El rol cambió mientras lo revisabas. Actualiza la lista antes de reintentar.';
         case 'PGRST202':
         case '42883':
           return 'La asignación de roles está pendiente de configuración en el servidor.';
         case '22023':
           return 'No se puede realizar ese cambio. Actualiza la lista y revisa la cuenta seleccionada.';
+        case '40001':
         case '55P03':
         case '40P01':
           return 'Otra operación está actualizando los perfiles. Actualiza la lista y reintenta.';

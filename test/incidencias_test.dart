@@ -989,7 +989,7 @@ void main() {
       throwsA(isA<ErrorIncidencias>()),
     );
 
-    // Errores de autorización (42501) y concurrencia (40001) se traducen claramente.
+    // Errores de autorización (42501) y conflicto funcional (PT409) se traducen claramente.
     final proveedorSinPermiso = ProveedorIncidenciasSupabase(
       invocar: (_, _) async => throw const PostgrestException(
         message: 'detalle interno',
@@ -1008,7 +1008,7 @@ void main() {
     );
     expect(
       ServicioIncidencias.mensajeError(
-        const PostgrestException(message: 'concurrencia', code: '40001'),
+        const PostgrestException(message: 'concurrencia', code: 'PT409'),
       ),
       contains('cambió recientemente'),
     );
