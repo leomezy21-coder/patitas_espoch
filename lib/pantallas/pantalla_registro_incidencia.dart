@@ -8,7 +8,9 @@ import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
 import '../servicios/servicio_incidencias.dart';
 import '../servicios/servicio_ubicacion_campus.dart';
+import '../componentes/selector_animal_incidencia.dart';
 import '../tema/tema_patitas.dart';
+import 'pantalla_escanear_qr.dart';
 
 class PantallaRegistroIncidencia extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
@@ -44,7 +46,7 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
   void initState() {
     super.initState();
     final inicial = widget.animalInicial;
-    if (inicial != null && !inicial.esDemostracion) {
+    if (inicial != null && inicial.disponibleParaComunidad) {
       _idAnimal = inicial.id;
     }
     if (!widget.perfil.activo) {
@@ -68,7 +70,9 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
     try {
       final lista = await ServicioAnimales.proveedor.listar();
       if (!mounted) return;
-      final reales = lista.where((animal) => !animal.esDemostracion).toList();
+      final reales = lista
+          .where((animal) => animal.disponibleParaComunidad)
+          .toList();
       setState(() {
         _animales = reales;
         if (_idAnimal != null &&
@@ -83,6 +87,76 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
+  }
+
+  Future<void> _elegirAnimal({required bool porQr}) async {
+    if (_bloqueado || _cargando || !widget.perfil.activo) return;
+    FocusScope.of(context).unfocus();
+    final elegido = await Navigator.of(context).push<AnimalModelo>(
+      MaterialPageRoute<AnimalModelo>(
+        builder: (_) => porQr
+            ? PantallaEscanearQr(
+                perfil: widget.perfil,
+                seleccionarParaIncidencia: true,
+              )
+            : SelectorAnimalIncidencia(animales: _animales),
+      ),
+    );
+    if (!mounted || elegido == null || _bloqueado || !widget.perfil.activo) {
+      return;
+    }
+    if (!elegido.disponibleParaComunidad) {
+      setState(() => _error = 'La ficha ya no está disponible.');
+      return;
+    }
+    setState(() {
+      // El QR ya consultó la ficha en el servidor, incluso si el listado estaba vacío.
+      _animales = [elegido, ..._animales.where((a) => a.id != elegido.id)];
+      if (_idAnimal != null && _idAnimal != elegido.id) _ubicacion = null;
+      _idAnimal = elegido.id;
+      _error = null;
+    });
+  }
+
+  Widget _identificar() {
+    final seleccionado = _animales.where((a) => a.id == _idAnimal).firstOrNull;
+    return SeccionFormularioComunidad(
+      titulo: 'Animal comunitario',
+      icono: Icons.pets_rounded,
+      acento: _acento,
+      fondoIcono: TemaPatitas.colorDuraznoClaro,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (seleccionado != null) ...[
+            AnimalDeIncidencia(animal: seleccionado),
+            const SizedBox(height: 12),
+          ],
+          OutlinedButton(
+            key: const Key('incidencia_qr'),
+            onPressed: _bloqueado ? null : () => _elegirAnimal(porQr: true),
+            child: const Text(
+              'Escanear código QR',
+              textAlign: TextAlign.center,
+            ),
+          ),
+          OutlinedButton(
+            key: const Key('incidencia_animal'),
+            onPressed: _bloqueado || _animales.isEmpty
+                ? null
+                : () => _elegirAnimal(porQr: false),
+            child: Text(
+              seleccionado == null ? 'Seleccionar animal' : 'Cambiar animal',
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'El QR identifica al animal. Adjunta la ubicación del reporte por separado.',
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _obtenerUbicacionOpcional() async {
@@ -105,6 +179,7 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
           _ubicacion = ubicacion;
         }
       } else {
+        _ubicacion = null;
         _error = resultado.mensajeError;
       }
     });
@@ -342,7 +417,11 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
                   const SizedBox(height: 12),
                   if (_cargando)
                     const Center(child: CircularProgressIndicator())
-                  else if (_animales.isEmpty) ...[
+                  else ...[
+                    _identificar(),
+                    const SizedBox(height: 12),
+                  ],
+                  if (!_cargando && _animales.isEmpty) ...[
                     const Text(
                       'No hay animales registrados disponibles para vincular una incidencia.',
                     ),
@@ -350,43 +429,7 @@ class _EstadoRegistroIncidencia extends State<PantallaRegistroIncidencia> {
                       onPressed: _cargarAnimales,
                       child: const Text('Reintentar catálogo'),
                     ),
-                  ] else ...[
-                    SeccionFormularioComunidad(
-                      titulo: 'Animal comunitario',
-                      icono: Icons.pets_rounded,
-                      acento: _acento,
-                      fondoIcono: TemaPatitas.colorDuraznoClaro,
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('incidencia_animal'),
-                        initialValue: _idAnimal,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: 'Animal comunitario',
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(
-                              color: _acento,
-                              width: 1.8,
-                            ),
-                          ),
-                        ),
-                        items: _animales
-                            .map(
-                              (animal) => DropdownMenuItem<String>(
-                                value: animal.id,
-                                child: Text(
-                                  '${animal.nombre} · ${animal.identificador}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _bloqueado
-                            ? null
-                            : (valor) => setState(() => _idAnimal = valor),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                  ] else if (!_cargando) ...[
                     SeccionFormularioComunidad(
                       titulo: 'Tipo de incidencia',
                       icono: Icons.medical_services_outlined,

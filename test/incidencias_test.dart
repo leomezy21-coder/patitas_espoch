@@ -286,6 +286,7 @@ void main() {
         AnimalModelo(
           id: idAnimalPrueba,
           identificador: 'PAT-prueba',
+          revisionAdministrativa: 'aprobada',
           nombre: 'Canela',
           especie: 'Perro',
           caracteristicasFisicas: 'Pelaje color canela',

@@ -11,6 +11,7 @@ import 'package:patitas_espoch/componentes/placa_qr_patitas.dart';
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_escanear_qr.dart';
+import 'package:patitas_espoch/pantallas/pantalla_registro_incidencia.dart';
 import 'package:patitas_espoch/pantallas/pantalla_ficha_animal.dart';
 import 'package:patitas_espoch/pantallas/vista_inicio_comunidad.dart';
 import 'package:patitas_espoch/servicios/servicio_animales.dart';
@@ -649,6 +650,38 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'El QR devuelve la ficha al mismo formulario sin abrir el detalle ni capturar GPS',
+    (tester) async {
+      final animal = _crearAnimalConUuid(nombre: 'Max');
+      proveedorAnimales.animales = [animal];
+      final camara = _ControladorCamaraQrFalso();
+      PantallaEscanearQr.configurarControladorCamaraPrueba(() => camara);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PantallaRegistroIncidencia(
+            perfil: _crearPerfil(RolUsuario.usuarioGeneral),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final boton = find.byKey(const Key('incidencia_qr'));
+      await tester.ensureVisible(boton);
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      final codigo = ServicioQrAnimales.construirContenidoQrAnimal(animal.id);
+      camara.emitirDeteccion(codigo);
+      camara.emitirDeteccion(codigo);
+      await tester.pumpAndSettle();
+      expect(find.byType(PantallaFichaAnimal), findsNothing);
+      expect(find.byType(PantallaRegistroIncidencia), findsOneWidget);
+      expect(find.text('Max · PAT-${animal.id}'), findsOneWidget);
+      expect(find.text('Ubicación no adjuntada.'), findsOneWidget);
+      expect(proveedorAnimales.consultasObtener, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   group('Escaneo de QR, bloqueo de duplicados y resolución de ficha', () {
     testWidgets(

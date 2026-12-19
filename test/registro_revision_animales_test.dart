@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'soporte/navegacion_ficha_prueba.dart';
 
 import 'package:patitas_espoch/modelos/animal_modelo.dart';
+import 'package:patitas_espoch/modelos/geocerca_modelo.dart';
+import 'package:patitas_espoch/servicios/servicio_geocercas.dart';
 import 'package:patitas_espoch/modelos/perfil_usuario_modelo.dart';
 import 'package:patitas_espoch/pantallas/pantalla_evaluar_animal.dart';
 import 'package:patitas_espoch/pantallas/pantalla_registro_animal.dart';
@@ -53,7 +55,40 @@ Future<void> hacerVisible(WidgetTester tester, Finder objetivo) async {
   expect(objetivo.hitTestable(), findsOneWidget);
 }
 
+class _ZonasDePrueba implements ProveedorGeocercas {
+  @override
+  Future<List<GeocercaModelo>> listar() async => const [
+    GeocercaModelo(
+      id: 'sede',
+      nombre: 'Matriz',
+      sede: 'matriz',
+      codigo: 'C',
+      nivel: 'campus',
+      color: '#ffffff',
+      anillos: [],
+    ),
+    GeocercaModelo(
+      id: 'sector',
+      nombre: 'Comedor',
+      sede: 'matriz',
+      codigo: 'S1',
+      nivel: 'sector',
+      color: '#ffffff',
+      idPadre: 'sede',
+      anillos: [],
+    ),
+  ];
+  @override
+  Future<AnimalModelo> asignar({
+    required String idAnimal,
+    required String? idZona,
+    required String? zonaEsperada,
+  }) => throw StateError('Un registro inicial nunca asigna zona habitual');
+}
+
 Future<void> completar(WidgetTester tester) async {
+  ServicioGeocercas.configurarProveedorPrueba(_ZonasDePrueba());
+  addTearDown(ServicioGeocercas.restaurarProveedor);
   await tester.enterText(find.byKey(const ValueKey('animal_nombre')), 'Luna');
   await tester.tap(find.byKey(const ValueKey('animal_especie')));
   await tester.pumpAndSettle();
@@ -68,6 +103,24 @@ Future<void> completar(WidgetTester tester) async {
   await tester.ensureVisible(foto);
   await tester.tap(foto);
   await tester.pumpAndSettle();
+  Future<void> pulsar(Finder objetivo) async {
+    await hacerVisible(tester, objetivo);
+    await tester.tap(objetivo);
+    await tester.pumpAndSettle();
+  }
+
+  await pulsar(find.byKey(const Key('inicial_manual')));
+  await pulsar(find.byKey(const Key('inicial_Sede_')));
+  await tester.tap(find.text('Matriz').last);
+  await tester.pumpAndSettle();
+  await pulsar(find.byKey(const Key('inicial_Sector_sede')));
+  await tester.tap(find.text('Comedor').last);
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.byKey(const Key('inicial_referencia')),
+    'Junto a la puerta',
+  );
+  await pulsar(find.byKey(const Key('inicial_confirmar')));
 }
 
 Future<void> confirmarGuardadoSanitario(WidgetTester tester) async {
@@ -637,11 +690,15 @@ void main() {
         'Luna',
       );
       final id = proveedor.ultimaSolicitud!.idAnimal;
+      final referencia = proveedor.ultimaSolicitud!.ubicacionInicial!;
+      expect(referencia['id_sector'], 'sector');
+      expect(referencia.containsKey('latitud'), isFalse);
       proveedor.fallar = false;
       await tester.ensureVisible(guardar);
       await tester.tap(guardar);
       await tester.pumpAndSettle();
       expect(proveedor.ultimaSolicitud!.idAnimal, id);
+      expect(proveedor.ultimaSolicitud!.ubicacionInicial, referencia);
       expect(proveedor.registros, 2);
       expect(find.text('¡Animal registrado con éxito!'), findsOneWidget);
       expect(find.text('Pendiente de revisión'), findsOneWidget);

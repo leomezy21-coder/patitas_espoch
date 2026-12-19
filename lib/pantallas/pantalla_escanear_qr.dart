@@ -182,6 +182,7 @@ class PantallaEscanearQr extends StatefulWidget {
   final PerfilUsuarioModelo perfil;
   final ControladorCamaraQr Function()? creadorControladorCamara;
   final bool mostrarIngresoManualInicialmente;
+  final bool seleccionarParaIncidencia;
 
   /// Sustituye la seleccion y el analisis nativos en pruebas de widgets.
   /// null como resultado significa que el usuario cancelo la seleccion.
@@ -192,6 +193,7 @@ class PantallaEscanearQr extends StatefulWidget {
     required this.perfil,
     this.creadorControladorCamara,
     this.mostrarIngresoManualInicialmente = false,
+    this.seleccionarParaIncidencia = false,
     this.seleccionarCodigosDesdeImagen,
   });
 
@@ -510,6 +512,18 @@ class _EstadoPantallaEscanearQr extends State<PantallaEscanearQr>
     try {
       final animal = await ServicioAnimales.proveedor.obtener(idAnimal);
       if (!mounted) return;
+      if (widget.seleccionarParaIncidencia) {
+        if (ModalRoute.of(context)?.isCurrent == false) return;
+        if (animal.id.toLowerCase() != idAnimal.toLowerCase() ||
+            !animal.disponibleParaComunidad ||
+            !widget.perfil.activo) {
+          throw const ErrorAnimales(
+            'La ficha no está disponible para reportar una incidencia.',
+          );
+        }
+        Navigator.of(context).pop(animal);
+        return;
+      }
 
       setState(() {
         _consultandoAnimal = false;

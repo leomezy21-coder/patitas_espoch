@@ -1,6 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { LIMITE_FOTO, validarDatos, tipoFotografia, firmaCloudinary, validarRespuestaFoto } from './validacion.mjs';
 
+import { ubicacionAdmisible } from './ubicacion_inicial.mjs';
+
 const cabeceras = {
   'Access-Control-Allow-Origin':'*',
   'Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type',
@@ -48,9 +50,19 @@ Deno.serve(async (peticion:Request) => {
     const formulario=await new Response(contenido,{headers:{'Content-Type':peticion.headers.get('Content-Type')??''}}).formData();
     const claves=[...formulario.keys()];
     if (claves.length!==2 || !claves.includes('datos') || !claves.includes('foto')) throw new Error('Datos no permitidos.');
-    const datos=validarDatos(JSON.parse(String(formulario.get('datos'))));idAnimal=datos.id_animal;
+    const {ubicacion_inicial: ubicacion, ...basicos}=JSON.parse(String(formulario.get('datos')));
+    const datos=validarDatos(basicos);
+    idAnimal=datos.id_animal;
     const existente=await buscarPropio();
     if(existente)return responder(200,{id_animal:idAnimal});
+    // Un reintento confirmado arriba conserva su referencia original.
+    const invalida = () => responder(422,{mensaje:'Revisa la referencia inicial del animal.'});
+    if(!ubicacionAdmisible(ubicacion)) return invalida();
+    const {data: lugar,error: errorLugar}=await cliente.rpc('validar_ubicacion_inicial',{
+      p_ubicacion:ubicacion,p_previa:false,
+    });
+    if(errorLugar?.code==='22023') return invalida();
+    if(errorLugar || !lugar?.sede) return responder(503,{mensaje:'No se pudo verificar la ubicación.'});
     const archivo=formulario.get('foto');
     if (!(archivo instanceof File)) throw new Error('Selecciona una fotografía.');
     const bytes=new Uint8Array(await archivo.arrayBuffer());const tipo=tipoFotografia(bytes);
@@ -71,7 +83,8 @@ Deno.serve(async (peticion:Request) => {
       if(!recurso.ok)throw new Error('No se pudo recuperar la fotografía. Reintenta el guardado.');foto=await recurso.json();
     } else { subidaConfirmada=true; }
     const urlFoto=validarRespuestaFoto(foto,publicId,nube);
-    const {error}=await administrador.rpc('registrar_animal_con_foto',{
+    const {error}=await administrador.rpc('registrar_animal_con_ubicacion',{
+      p_ubicacion:ubicacion,
       p_usuario:sesion.user.id,p_id_animal:idAnimal,p_nombre:datos.nombre,p_especie:datos.especie,
       p_raza:datos.raza,p_sexo:datos.sexo,p_descripcion:datos.descripcion,
       p_url_fotografia:urlFoto,p_public_id:publicId,

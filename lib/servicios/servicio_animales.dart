@@ -14,7 +14,13 @@ class ErrorAnimales implements Exception {
   String toString() => mensaje;
 }
 
+class ErrorReferenciaInicial extends ErrorAnimales {
+  const ErrorReferenciaInicial()
+    : super('Revisa la ubicación del registro y vuelve a confirmarla.');
+}
+
 class SolicitudRegistroAnimal {
+  final Map<String, dynamic>? ubicacionInicial;
   final String idAnimal;
   final String nombre;
   final String especie;
@@ -30,6 +36,7 @@ class SolicitudRegistroAnimal {
     required this.sexo,
     required this.descripcion,
     required this.fotografia,
+    this.ubicacionInicial,
   });
   Map<String, String> get datos => {
     'id_animal': idAnimal,
@@ -227,7 +234,12 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
     try {
       final respuesta = await _cliente.functions.invoke(
         'registrar-animal',
-        body: {'datos': jsonEncode(solicitud.datos)},
+        body: {
+          'datos': jsonEncode({
+            ...solicitud.datos,
+            'ubicacion_inicial': solicitud.ubicacionInicial,
+          }),
+        },
         files: [
           MultipartFile.fromBytes(
             'foto',
@@ -246,6 +258,9 @@ class _ProveedorAnimalesSupabase implements ProveedorAnimales {
       }
       return solicitud.idAnimal;
     } catch (error) {
+      if (error is FunctionException && error.status == 422) {
+        throw const ErrorReferenciaInicial();
+      }
       if (error is ErrorAnimales) rethrow;
       // Los mensajes externos no se muestran: pueden contener detalles internos.
       throw const ErrorAnimales(

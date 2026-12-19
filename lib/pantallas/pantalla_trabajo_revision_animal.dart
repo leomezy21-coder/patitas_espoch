@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../componentes/acciones_revision_animal.dart';
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
+import '../componentes/ubicacion_inicial_revision.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/etapa_trabajo_revision.dart';
 import '../modelos/perfil_usuario_modelo.dart';
@@ -414,6 +415,24 @@ class _PantallaTrabajoRevisionAnimalEstado
               nombreResponsable: _responsables[animal.revisionAsignadaA],
             ),
           ),
+          if (esResponsable &&
+              animal.permiteVerificacionFisica &&
+              widget.perfil.activo &&
+              widget.perfil.rolActivo == RolUsuario.personalAutorizado) ...[
+            const SizedBox(height: 12),
+            _seccion(
+              titulo: 'Ubicación del registro inicial',
+              icono: Icons.place_outlined,
+              contenido: [
+                UbicacionInicialRevision(
+                  key: ValueKey(
+                    '${animal.id}:${animal.cicloRevision}:${widget.perfil.idUsuario}',
+                  ),
+                  idAnimal: animal.id,
+                ),
+              ],
+            ),
+          ],
           if (etapa != EtapaTrabajoRevision.finalizada &&
               etapa != EtapaTrabajoRevision.consulta &&
               etapa != EtapaTrabajoRevision.asignacion &&

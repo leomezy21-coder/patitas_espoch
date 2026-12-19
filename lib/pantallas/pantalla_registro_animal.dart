@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../componentes/componentes_autenticacion_patitas.dart';
+import '../componentes/ubicacion_inicial_registro.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
 import '../tema/tema_patitas.dart';
@@ -34,6 +35,8 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
   bool _seleccionando = false;
   String? _error;
   SolicitudRegistroAnimal? _solicitud;
+  Map<String, dynamic>? _ubicacionInicial;
+  int _revisionLugar = 0;
 
   @override
   void initState() {
@@ -121,7 +124,12 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
       setState(() => _error = 'Selecciona la fotografía del animal.');
       return;
     }
+    if (_ubicacionInicial == null) {
+      setState(() => _error = 'Indica y confirma dónde encontraste al animal.');
+      return;
+    }
     _solicitud ??= SolicitudRegistroAnimal(
+      ubicacionInicial: _ubicacionInicial,
       idAnimal: ServicioAnimales.nuevoIdentificador(),
       nombre: _nombre.text,
       especie: _especie!,
@@ -243,6 +251,12 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
       if (mounted) {
         setState(() {
           _guardando = false;
+          // 422 se emite antes de subir la foto. Un fallo incierto conserva el UUID.
+          if (error is ErrorReferenciaInicial) {
+            _solicitud = null;
+            _ubicacionInicial = null;
+            _revisionLugar++;
+          }
           _error = ServicioAnimales.mensajeError(error);
         });
       }
@@ -604,6 +618,17 @@ class _EstadoRegistroAnimal extends State<PantallaRegistroAnimal> {
                         const SizedBox(height: 8),
 
                         _seccionFotografia(editable),
+                        const SizedBox(height: 14),
+                        UbicacionInicialRegistro(
+                          key: ValueKey(_revisionLugar),
+                          editable: editable,
+                          alCambiar: (valor) {
+                            _ubicacionInicial = valor;
+                            if (_error != null && valor != null) {
+                              setState(() => _error = null);
+                            }
+                          },
+                        ),
 
                         if (_error != null)
                           Padding(

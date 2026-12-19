@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../modelos/incidencia_modelo.dart';
+import 'configuracion_entorno.dart';
 import 'configuracion_supabase.dart';
 import 'servicio_notificaciones.dart';
 
@@ -142,6 +143,26 @@ class ProveedorIncidenciasSupabase implements ProveedorIncidencias {
         evento: 'registro',
         estadoClave: incidencia.estado.codigoBd,
       );
+      if (ConfiguracionEntorno.habilitarFcm &&
+          solicitud.tieneCoordenadasCompletas &&
+          solicitud.tipo != TipoIncidencia.fueraZona) {
+        try {
+          final alerta = await _rpc('alerta_de_mi_incidencia', {
+            'p_origen': incidencia.id,
+          }).timeout(const Duration(seconds: 4));
+          if (alerta is String &&
+              alerta.isNotEmpty &&
+              alerta != incidencia.id) {
+            await ServicioNotificaciones.notificarEventoIncidencia(
+              idIncidencia: alerta,
+              evento: 'registro',
+              estadoClave: 'reportada',
+            );
+          }
+        } catch (_) {
+          // El reporte ya se guardó. El despachador programado retomará la cola.
+        }
+      }
       return incidencia;
     } catch (error) {
       throw ErrorIncidencias(ServicioIncidencias.mensajeError(error));
