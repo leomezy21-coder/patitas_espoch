@@ -16,6 +16,8 @@ import 'pantalla_detalle_avistamiento.dart';
 import '../componentes/componentes_listados_patitas.dart';
 //openrouter
 import '../servicios/servicio_rutas.dart';
+import '../servicios/servicio_animales.dart';
+import 'pantalla_ficha_animal.dart';
 
 //fin openrouter
 /// Vista interactiva del Mapa del Campus Matriz de la ESPOCH (Etapa 4).
@@ -363,7 +365,8 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
   bool get _leyendaFueraDelMapa =>
       MediaQuery.textScalerOf(context).scale(14) > 19 ||
       MediaQuery.sizeOf(context).width < 360;
-
+  bool _historialRutaExpandido = false;
+  bool _abriendoFichaRuta = false;
   bool _solicitandoUbicacion = false;
   UbicacionUsuarioCampus? _ubicacionUsuario;
   ResultadoUbicacionUsuario? _errorUbicacion;
@@ -681,6 +684,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
               if (!_esModoRuta) ...[
                 const SizedBox(height: 14),
                 _construirTarjetaEstadoAvistamientos(),
+              ] else if (widget.avistamientoRuta != null &&
+                  widget.avistamientoRuta!.idAnimal.trim().isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _construirHistorialRuta(),
+                const SizedBox(height: 14),
+                _construirBotonFichaRuta(),
               ],
             ],
           ), // Column
@@ -689,6 +698,160 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
     ); // SingleChildScrollView
 
     return _esModoRuta ? FondoListadoPatitas(child: contenido) : contenido;
+  }
+
+  Future<void> _abrirFichaAnimalRuta() async {
+    final idAnimal = widget.avistamientoRuta?.idAnimal.trim();
+
+    if (_abriendoFichaRuta || idAnimal == null || idAnimal.isEmpty) {
+      return;
+    }
+
+    setState(() => _abriendoFichaRuta = true);
+
+    try {
+      final animal = await ServicioAnimales.proveedor.obtener(idAnimal);
+
+      if (!mounted) return;
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PantallaFichaAnimal(
+            animal: animal,
+            perfil: widget.perfil,
+            recargarAlIniciar: false,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _abriendoFichaRuta = false);
+      }
+    }
+  }
+
+  Widget _construirHistorialRuta() {
+    final reporte = widget.avistamientoRuta;
+
+    if (reporte == null || reporte.idAnimal.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      key: const Key('historial_individual_ruta'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: TemaPatitas.colorBordeCampo),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const Key('alternar_historial_ruta'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              setState(() {
+                _historialRutaExpandido = !_historialRutaExpandido;
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: TemaPatitas.colorVerdeClaro,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.history_rounded,
+                      color: TemaPatitas.colorVerdeEsmeralda,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Historial de avistamientos',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: TemaPatitas.colorMarronOscuro,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Consulta los reportes de este animal.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: TemaPatitas.colorTextoSecundario,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _historialRutaExpandido
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: TemaPatitas.colorVerdeEsmeralda,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_historialRutaExpandido) ...[
+            const Divider(height: 24),
+            AvistamientosRecientes(
+              key: ValueKey('historial_ruta_${reporte.idAnimal}'),
+              perfil: widget.perfil,
+              idAnimal: reporte.idAnimal,
+              limite: 50,
+              maximoVisible: 3,
+              estiloInicio: true,
+              titulo: 'Reportes recientes',
+              mostrarAccionRuta: false,
+              idAvistamientoDestino: reporte.id,
+              descripcionTarjetas: 'Avistamientos registrados de este animal.',
+              avisoTarjetas:
+                  'Consultar otro avistamiento no modifica '
+                  'el destino de la ruta actual.',
+              proveedorTeselasMapa: widget.proveedorTeselas,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _construirBotonFichaRuta() {
+    return OutlinedButton.icon(
+      key: const Key('boton_ver_ficha_animal_ruta'),
+      style: estiloBotonSecundarioVerde(),
+      onPressed: _abriendoFichaRuta ? null : _abrirFichaAnimalRuta,
+      icon: _abriendoFichaRuta
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.pets_rounded, size: 20),
+      label: Text(
+        _abriendoFichaRuta ? 'Cargando ficha…' : 'Ver ficha del animal',
+      ),
+    );
   }
 
   Widget _construirEncabezadoRuta() {

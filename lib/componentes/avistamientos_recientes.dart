@@ -18,6 +18,9 @@ class AvistamientosRecientes extends StatefulWidget {
   final int limite;
   final int maximoVisible;
   final bool estiloInicio;
+  final String titulo;
+  final bool mostrarAccionRuta;
+  final String? idAvistamientoDestino;
   final String descripcionTarjetas;
   final String avisoTarjetas;
   final ValueChanged<List<AvistamientoModelo>>? alCargar;
@@ -30,6 +33,9 @@ class AvistamientosRecientes extends StatefulWidget {
     this.limite = 5,
     this.maximoVisible = 5,
     this.estiloInicio = false,
+    this.titulo = 'Últimos Avistamientos',
+    this.mostrarAccionRuta = true,
+    this.idAvistamientoDestino,
     this.descripcionTarjetas =
         'Descubre dónde fueron vistos nuestros amigos del campus.',
     this.avisoTarjetas = 'Observaciones fechadas de la comunidad; no son posiciones en tiempo real.',
@@ -310,6 +316,40 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
             _datoInicio(Icons.calendar_today_outlined, _fechaInicio(reporte)),
             const SizedBox(height: 5),
             _datoInicio(Icons.location_on_outlined, _sectorInicio(reporte)),
+            if (widget.idAvistamientoDestino == reporte.id) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: TemaPatitas.colorVerdeClaro,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.flag_rounded,
+                      size: 16,
+                      color: TemaPatitas.colorVerdeEsmeralda,
+                    ),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Avistamiento de destino',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: TemaPatitas.colorVerdeEsmeralda,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         );
         final detalle = OutlinedButton.icon(
@@ -374,7 +414,7 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                 ],
               ),
             const SizedBox(height: 10),
-            if (!reporte.tieneCoordenadasValidas)
+            if (!widget.mostrarAccionRuta || !reporte.tieneCoordenadasValidas)
               detalle
             else if (accionesEnFila)
               Row(
@@ -418,9 +458,9 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Últimos Avistamientos',
-                  style: TextStyle(
+                Text(
+                  widget.titulo,
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                     color: TemaPatitas.colorMarronOscuro,
@@ -523,7 +563,7 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Últimos Avistamientos',
+                        widget.titulo,
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
@@ -603,7 +643,8 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
                                 ),
                               ),
                             ),
-                            if (reporte.tieneCoordenadasValidas)
+                            if (widget.mostrarAccionRuta &&
+                                reporte.tieneCoordenadasValidas)
                               Padding(
                                 padding: EdgeInsets.only(
                                   left: widget.estiloInicio ? 0 : 36,
