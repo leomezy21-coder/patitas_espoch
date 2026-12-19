@@ -19,15 +19,34 @@ DECLARE
   v_animal_rev uuid := gen_random_uuid();
   v_animal_aprobado uuid := gen_random_uuid();
   v_animal_sin_loc uuid := gen_random_uuid();
+  v_animal_cont uuid := gen_random_uuid();
   v_avist_hist uuid := gen_random_uuid();
+  v_avist_dentro uuid := gen_random_uuid();
+  v_avist_fuera uuid := gen_random_uuid();
+  v_id_solicitud uuid := gen_random_uuid();
   v_version_antes bigint;
   v_version_despues bigint;
   v_hist_ref_antes uuid;
   v_hist_ref_despues uuid;
   v_inc_antes integer;
   v_inc_despues integer;
+  v_notif_antes integer;
+  v_notif_despues integer;
+  v_sync_antes integer;
+  v_sync_despues integer;
+  v_interop_antes integer;
+  v_interop_despues integer;
+  v_lat_s1 double precision;
+  v_lon_s1 double precision;
+  v_lat_s2 double precision;
+  v_lon_s2 double precision;
+  v_fuera_zona boolean;
+  v_zona_det uuid;
+  v_zona_tmp uuid;
   v_rec_id uuid;
   v_res jsonb;
+  v_sol_init jsonb;
+  v_token_proc uuid;
 BEGIN
   -- Preparar usuarios y roles.
   INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
@@ -184,7 +203,144 @@ BEGIN
     v_animal_sin_loc, 1, 'desfavorable', 'No localizado durante visita', 'Volver a buscar en el sector reportado', false
   );
 
-  RAISE NOTICE 'CA-Z01..CA-Z17 OK | Todas las validaciones SQL de zona habitual pasaron.';
+  -- Preparar ficha en revision activa para pruebas de revocacion, multirrol y continuidad.
+  INSERT INTO public.animales (
+    id_animal, identificador, nombre, especie, sexo, registrado_por, activo
+  ) VALUES (
+    v_animal_cont, 'PAT-Z-CONT', 'Kira', 'Perro', 'Hembra', v_general, true
+  );
+  INSERT INTO public.fotografias (id_animal, url_fotografia, public_id_cloudinary, subida_por)
+  VALUES (v_animal_cont, 'https://res.cloudinary.com/demo/image/upload/v1/cont.jpg', 'patitas_espoch/animales/test/cont', v_general);
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM public.asignar_revision_animal(v_animal_cont, 1, v_personal_resp, 'Asignacion continuidad');
+
+  -- Prueba adicional 1: Revocacion del rol de personal autorizado durante una revision.
+  PERFORM public.retirar_rol_usuario(v_personal_resp, 2::smallint);
+
+  PERFORM set_config('request.jwt.claim.sub', v_personal_resp::text, true);
+  BEGIN
+    PERFORM public.asignar_zona_habitual(v_animal_cont, v_sector_1, NULL);
+    RAISE EXCEPTION 'Fallo: personal revocado pudo asignar zona habitual';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  -- Restaurar rol 2 para las siguientes pruebas.
+  INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
+  VALUES (v_personal_resp, 2, v_admin, true)
+  ON CONFLICT (id_usuario, id_rol) DO UPDATE SET activo = true;
+  UPDATE public.perfiles_usuario SET id_rol = 2 WHERE id_usuario = v_personal_resp;
+
+  -- Prueba adicional 2: Comportamiento de cuentas multirrol (rol 1 vs rol 2).
+  INSERT INTO public.usuario_roles (id_usuario, id_rol, asignado_por, activo)
+  VALUES (v_personal_resp, 1, v_admin, true)
+  ON CONFLICT (id_usuario, id_rol) DO UPDATE SET activo = true;
+
+  PERFORM set_config('request.jwt.claim.sub', v_personal_resp::text, true);
+  PERFORM public.seleccionar_rol_activo(1::smallint);
+  BEGIN
+    PERFORM public.asignar_zona_habitual(v_animal_cont, v_sector_1, NULL);
+    RAISE EXCEPTION 'Fallo: cuenta multirrol en rol 1 pudo asignar zona habitual';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    NULL;
+  END;
+
+  PERFORM public.seleccionar_rol_activo(2::smallint);
+  v_res := public.asignar_zona_habitual(v_animal_cont, v_sector_1, NULL);
+  IF (v_res->>'id_zona_habitual')::uuid <> v_sector_1 THEN
+    RAISE EXCEPTION 'Fallo: cuenta multirrol en rol 2 no pudo asignar zona habitual';
+  END IF;
+
+  -- Prueba adicional 3: Nuevos avistamientos dentro y fuera de la zona habitual asignada.
+  SELECT id_zona_habitual INTO v_zona_tmp FROM public.animales WHERE id_animal = v_animal_aprobado;
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM public.asignar_zona_habitual(v_animal_aprobado, v_sector_2, v_zona_tmp);
+
+  SELECT ST_Y(ST_PointOnSurface(geometria)), ST_X(ST_PointOnSurface(geometria))
+    INTO v_lat_s2, v_lon_s2
+    FROM public.zonas WHERE id_zona = v_sector_2;
+  SELECT ST_Y(ST_PointOnSurface(geometria)), ST_X(ST_PointOnSurface(geometria))
+    INTO v_lat_s1, v_lon_s1
+    FROM public.zonas WHERE id_zona = v_sector_1;
+
+  PERFORM set_config('request.jwt.claim.sub', v_general::text, true);
+  PERFORM public.registrar_avistamiento_con_foto(
+    v_general, v_avist_dentro, v_animal_aprobado, v_lat_s2, v_lon_s2, 5.0,
+    clock_timestamp(), 'Avistamiento dentro de zona habitual',
+    'https://res.cloudinary.com/demo/image/upload/v1/dentro.jpg',
+    'patitas_espoch/avistamientos/' || v_general::text || '/' || v_avist_dentro::text
+  );
+  SELECT fuera_zona_habitual, id_zona_detectada INTO v_fuera_zona, v_zona_det
+    FROM public.avistamientos WHERE id_avistamiento = v_avist_dentro;
+  IF v_fuera_zona IS DISTINCT FROM false OR v_zona_det IS DISTINCT FROM v_sector_2 THEN
+    RAISE EXCEPTION 'Fallo: avistamiento dentro de zona habitual marco fuera=%, zona=%', v_fuera_zona, v_zona_det;
+  END IF;
+
+  PERFORM public.registrar_avistamiento_con_foto(
+    v_general, v_avist_fuera, v_animal_aprobado, v_lat_s1, v_lon_s1, 5.0,
+    clock_timestamp(), 'Avistamiento fuera de zona habitual',
+    'https://res.cloudinary.com/demo/image/upload/v1/fuera.jpg',
+    'patitas_espoch/avistamientos/' || v_general::text || '/' || v_avist_fuera::text
+  );
+  SELECT fuera_zona_habitual, id_zona_detectada INTO v_fuera_zona, v_zona_det
+    FROM public.avistamientos WHERE id_avistamiento = v_avist_fuera;
+  IF v_fuera_zona IS DISTINCT FROM true OR v_zona_det IS DISTINCT FROM v_sector_1 THEN
+    RAISE EXCEPTION 'Fallo: avistamiento fuera de zona habitual marco fuera=%, zona=%', v_fuera_zona, v_zona_det;
+  END IF;
+
+  -- Prueba adicional 4: Ausencia de notificaciones, incidencias o alertas falsas al cambiar la zona habitual.
+  SELECT count(*) INTO v_notif_antes FROM public.notificaciones;
+  SELECT count(*) INTO v_inc_antes FROM public.incidencias;
+  SELECT count(*) INTO v_sync_antes FROM public.sincronizaciones_incidencias;
+  SELECT count(*) INTO v_interop_antes FROM public.registros_interoperabilidad;
+
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM public.asignar_zona_habitual(v_animal_aprobado, v_sector_1, v_sector_2);
+
+  SELECT count(*) INTO v_notif_despues FROM public.notificaciones;
+  SELECT count(*) INTO v_inc_despues FROM public.incidencias;
+  SELECT count(*) INTO v_sync_despues FROM public.sincronizaciones_incidencias;
+  SELECT count(*) INTO v_interop_despues FROM public.registros_interoperabilidad;
+
+  IF v_notif_despues <> v_notif_antes
+     OR v_inc_despues <> v_inc_antes
+     OR v_sync_despues <> v_sync_antes
+     OR v_interop_despues <> v_interop_antes THEN
+    RAISE EXCEPTION 'Fallo: cambiar zona habitual genero notificaciones/incidencias/alertas falsas';
+  END IF;
+
+  -- Prueba adicional 5: Continuidad desde la correccion de una ficha hasta la emision de la recomendacion.
+  PERFORM set_config('request.jwt.claim.sub', v_personal_resp::text, true);
+  PERFORM public.registrar_verificacion_fisica_animal(
+    v_animal_cont, 1, 'con_observaciones', true, false, true, 'Nombre requiere correccion antes de recomendar'
+  );
+
+  SELECT version_ficha INTO v_version_antes FROM public.animales WHERE id_animal = v_animal_cont;
+  v_sol_init := public.iniciar_solicitud_correccion_animal(
+    v_personal_resp, v_id_solicitud, v_animal_cont, v_version_antes, true, false, repeat('a', 64)
+  );
+  v_token_proc := (v_sol_init->>'token_procesamiento')::uuid;
+
+  PERFORM public.confirmar_correccion_ficha_animal(
+    v_personal_resp, v_id_solicitud, v_token_proc, repeat('a', 64),
+    'Kira Corregida', 'Perro', 'Mestizo', 'Hembra', 'Pelaje negro', 'Observacion corregida', 'Correccion en revision'
+  );
+
+  SELECT version_ficha INTO v_version_despues FROM public.animales WHERE id_animal = v_animal_cont;
+  IF v_version_despues <> v_version_antes + 1 THEN
+    RAISE EXCEPTION 'Fallo: version_ficha no incremento tras correccion (% -> %)', v_version_antes, v_version_despues;
+  END IF;
+
+  PERFORM public.asignar_zona_habitual(v_animal_cont, v_sector_2, v_sector_1);
+  PERFORM public.registrar_verificacion_fisica_animal(
+    v_animal_cont, v_version_despues, 'verificada', true, true, true, 'Verificacion vigente tras correccion'
+  );
+  PERFORM public.emitir_recomendacion_revision_animal(
+    v_animal_cont, v_version_despues, 'favorable', 'Ficha corregida y zona confirmada', NULL, true
+  );
+
+  RAISE NOTICE 'CA-Z01..CA-Z17 + 5 pruebas adicionales OK | Todas las validaciones SQL de zona habitual pasaron.';
 END $$;
 
 ROLLBACK;
