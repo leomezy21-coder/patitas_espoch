@@ -13,7 +13,7 @@ import '../modelos/avistamiento_modelo.dart';
 import '../modelos/geocerca_modelo.dart';
 import '../servicios/servicio_geocercas.dart';
 import 'pantalla_detalle_avistamiento.dart';
-
+import '../componentes/componentes_listados_patitas.dart';
 //openrouter
 import '../servicios/servicio_rutas.dart';
 
@@ -558,7 +558,7 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
+    final contenido = SingleChildScrollView(
       key: const Key('lista_vista_mapa_campus'),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       child: Center(
@@ -567,10 +567,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _construirEncabezadoMapa(),
-              const SizedBox(height: 12),
-              _construirSelectorGeocercas(),
-              const SizedBox(height: 12),
+              if (!_esModoRuta) ...[
+                _construirEncabezadoMapa(),
+                const SizedBox(height: 12),
+                _construirSelectorGeocercas(),
+                const SizedBox(height: 12),
+              ],
 
               _construirMarcoMapaInteractivo(),
 
@@ -672,13 +674,18 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
 
               const SizedBox(height: 14),
               _construirTarjetaControlUbicacion(),
-              const SizedBox(height: 14),
-              _construirTarjetaEstadoAvistamientos(),
+
+              if (!_esModoRuta) ...[
+                const SizedBox(height: 14),
+                _construirTarjetaEstadoAvistamientos(),
+              ],
             ],
-          ),
-        ),
-      ),
-    );
+          ), // Column
+        ), // ConstrainedBox
+      ), // Center
+    ); // SingleChildScrollView
+
+    return _esModoRuta ? FondoListadoPatitas(child: contenido) : contenido;
   }
 
   Widget _construirMetricaRuta(IconData icono, String texto) {
@@ -831,61 +838,62 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
 
   Widget _construirMarcoMapaInteractivo() {
     final marcadores = <Marker>[
-      Marker(
-        key: const Key('marcador_campus_matriz'),
-        point: _centroSeleccionado,
-        width: 150,
-        height: 86,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: TemaPatitas.colorMarronOscuro,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 4,
-                    offset: Offset(0, 2),
+      if (!_esModoRuta)
+        Marker(
+          key: const Key('marcador_campus_matriz'),
+          point: _centroSeleccionado,
+          width: 150,
+          height: 86,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: TemaPatitas.colorMarronOscuro,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 4,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Text(
+                  'Campus ESPOCH',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
-                ],
-              ),
-              child: const Text(
-                'Campus ESPOCH',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
                 ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: TemaPatitas.colorNaranjaPrimario,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2.2),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
-                  ),
-                ],
+              const SizedBox(height: 2),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: TemaPatitas.colorNaranjaPrimario,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2.2),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.pets_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
               ),
-              child: const Icon(
-                Icons.pets_rounded,
-                color: Colors.white,
-                size: 19,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       if (_ubicacionUsuario != null)
         Marker(
           key: const Key('marcador_ubicacion_usuario'),
@@ -942,32 +950,33 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
             ],
           ),
         ),
-      for (final reporte in _ultimosPorAnimal())
-        Marker(
-          key: ValueKey('marcador_avistamiento_${reporte.id}'),
-          point: LatLng(reporte.latitud, reporte.longitud),
-          width: 44,
-          height: 44,
-          child: Tooltip(
-            message: '${reporte.nombreAnimal} · ${reporte.fechaVisible}',
-            child: Material(
-              color: TemaPatitas.colorVerdeEsmeralda,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PantallaDetalleAvistamiento(
-                      avistamiento: reporte,
-                      perfil: widget.perfil,
+      if (!_esModoRuta)
+        for (final reporte in _ultimosPorAnimal())
+          Marker(
+            key: ValueKey('marcador_avistamiento_${reporte.id}'),
+            point: LatLng(reporte.latitud, reporte.longitud),
+            width: 44,
+            height: 44,
+            child: Tooltip(
+              message: '${reporte.nombreAnimal} · ${reporte.fechaVisible}',
+              child: Material(
+                color: TemaPatitas.colorVerdeEsmeralda,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PantallaDetalleAvistamiento(
+                        avistamiento: reporte,
+                        perfil: widget.perfil,
+                      ),
                     ),
                   ),
+                  child: const Icon(Icons.pets, color: Colors.white),
                 ),
-                child: const Icon(Icons.pets, color: Colors.white),
               ),
             ),
           ),
-        ),
       if (widget.rutaInicial != null)
         Marker(
           key: const Key('marcador_destino_ruta'),
