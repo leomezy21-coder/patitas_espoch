@@ -30,6 +30,13 @@ class _TarjetaAvistamientoIncidenciaEstado
 
   bool get _tieneAsociado => widget.incidencia.tieneAvistamientoAsociado;
 
+  // SQL 119 garantiza un origen de incidencia cuando una alerta
+  // automatica de geocerca no tiene avistamiento asociado.
+  bool get _procedeDeIncidencia =>
+      widget.incidencia.generadaAutomaticamente &&
+      widget.incidencia.tipo == TipoIncidencia.fueraZona &&
+      !_tieneAsociado;
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +51,9 @@ class _TarjetaAvistamientoIncidenciaEstado
         oldWidget.incidencia.idAnimal != widget.incidencia.idAnimal ||
         oldWidget.incidencia.idAvistamiento !=
             widget.incidencia.idAvistamiento ||
+        oldWidget.incidencia.generadaAutomaticamente !=
+            widget.incidencia.generadaAutomaticamente ||
+        oldWidget.incidencia.tipo != widget.incidencia.tipo ||
         oldWidget.perfil.idUsuario != widget.perfil.idUsuario ||
         oldWidget.perfil.activo != widget.perfil.activo ||
         oldWidget.perfil.rolActivo != widget.perfil.rolActivo) {
@@ -75,8 +85,11 @@ class _TarjetaAvistamientoIncidenciaEstado
       return reporte;
     }
 
-    // Una incidencia automatica debe tener
-    // necesariamente su avistamiento original.
+    if (_procedeDeIncidencia) {
+      return null;
+    }
+
+    // Otras incidencias automaticas requieren avistamiento.
     if (widget.incidencia.generadaAutomaticamente) {
       throw const ErrorAvistamientos(
         'La incidencia automática no tiene un avistamiento asociado.',
@@ -299,7 +312,9 @@ class _TarjetaAvistamientoIncidenciaEstado
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _tieneAsociado || widget.incidencia.generadaAutomaticamente
+            _procedeDeIncidencia
+                ? 'Incidencia de origen'
+                : _tieneAsociado || widget.incidencia.generadaAutomaticamente
                 ? 'Avistamiento asociado'
                 : 'Último avistamiento del animal',
             style: const TextStyle(
@@ -324,52 +339,63 @@ class _TarjetaAvistamientoIncidenciaEstado
             const SizedBox(height: 10),
           ],
 
-          FutureBuilder<AvistamientoModelo?>(
-            future: _consulta,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
+          if (_procedeDeIncidencia && widget.perfil.activo)
+            const Text(
+              'Esta alerta se generó automáticamente a partir de '
+              'una incidencia registrada fuera de la zona habitual. '
+              'No requiere un avistamiento asociado.',
+              style: TextStyle(
+                fontSize: 12,
+                color: TemaPatitas.colorTextoSecundario,
+              ),
+            )
+          else
+            FutureBuilder<AvistamientoModelo?>(
+              future: _consulta,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
 
-              if (snapshot.hasError) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ServicioAvistamientos.mensajeError(snapshot.error!),
-                      style: TextStyle(
-                        color: Colors.red.shade700,
-                        fontSize: 12,
+                if (snapshot.hasError) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ServicioAvistamientos.mensajeError(snapshot.error!),
+                        style: TextStyle(
+                          color: Colors.red.shade700,
+                          fontSize: 12,
+                        ),
                       ),
+                      TextButton.icon(
+                        onPressed: _reintentar,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reintentar'),
+                      ),
+                    ],
+                  );
+                }
+
+                final reporte = snapshot.data;
+
+                if (reporte == null) {
+                  return const Text(
+                    'No hay avistamientos disponibles '
+                    'para este animal.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: TemaPatitas.colorTextoSecundario,
                     ),
-                    TextButton.icon(
-                      onPressed: _reintentar,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Reintentar'),
-                    ),
-                  ],
-                );
-              }
+                  );
+                }
 
-              final reporte = snapshot.data;
-
-              if (reporte == null) {
-                return const Text(
-                  'No hay avistamientos disponibles '
-                  'para este animal.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: TemaPatitas.colorTextoSecundario,
-                  ),
-                );
-              }
-
-              return _contenido(reporte);
-            },
-          ),
+                return _contenido(reporte);
+              },
+            ),
         ],
       ),
     );
