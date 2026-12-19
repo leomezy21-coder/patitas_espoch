@@ -572,6 +572,9 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                 const SizedBox(height: 12),
                 _construirSelectorGeocercas(),
                 const SizedBox(height: 12),
+              ] else ...[
+                _construirEncabezadoRuta(),
+                const SizedBox(height: 12),
               ],
 
               _construirMarcoMapaInteractivo(),
@@ -625,12 +628,12 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                             _construirMetricaRuta(
                               Icons.route_rounded,
                               'Distancia: '
-                              '${(widget.rutaInicial!.distanciaMetros / 1000).toStringAsFixed(2)} km',
+                              '${_formatearDistanciaRuta(widget.rutaInicial!.distanciaMetros)}',
                             ),
                             _construirMetricaRuta(
                               Icons.schedule_rounded,
                               'Tiempo estimado: '
-                              '${(widget.rutaInicial!.duracionSegundos / 60).toStringAsFixed(1)} min',
+                              '${_formatearDuracionRuta(widget.rutaInicial!.duracionSegundos)}',
                             ),
                           ],
                         ),
@@ -688,6 +691,165 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
     return _esModoRuta ? FondoListadoPatitas(child: contenido) : contenido;
   }
 
+  Widget _construirEncabezadoRuta() {
+    final reporte = widget.avistamientoRuta;
+
+    final nombre =
+        reporte?.nombreAnimal ??
+        widget.nombreAnimalRuta ??
+        'Animal comunitario';
+
+    final fotografia = reporte?.urlFotografia?.trim();
+    final zona = reporte?.zonaDetectada?.trim();
+
+    return Container(
+      key: const Key('encabezado_ruta_animal'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: TemaPatitas.colorBordeCampo),
+        boxShadow: const [
+          BoxShadow(
+            color: TemaPatitas.colorSombraCalida,
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Container(
+              width: 76,
+              height: 76,
+              color: TemaPatitas.colorVerdeClaro,
+              child: fotografia != null && fotografia.isNotEmpty
+                  ? Image.network(
+                      fotografia,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.pets_rounded,
+                        size: 34,
+                        color: TemaPatitas.colorVerdeEsmeralda,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.pets_rounded,
+                      size: 34,
+                      color: TemaPatitas.colorVerdeEsmeralda,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nombre,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: TemaPatitas.colorMarronOscuro,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Avistamiento de destino',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: TemaPatitas.colorTextoSecundario,
+                  ),
+                ),
+                if (reporte != null) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    reporte.fechaVisible,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: TemaPatitas.colorTextoSecundario,
+                    ),
+                  ),
+                  if (zona != null && zona.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      zona,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: TemaPatitas.colorVerdeEsmeralda,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  _construirIndicadorAntiguedad(reporte.fecha),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatearAntiguedadAvistamiento(DateTime fecha) {
+    final antiguedad = DateTime.now().difference(fecha);
+
+    if (antiguedad.isNegative) {
+      return 'Fecha por verificar';
+    }
+
+    if (antiguedad.inMinutes < 1) {
+      return 'Hace unos instantes';
+    }
+
+    if (antiguedad.inHours < 1) {
+      final minutos = antiguedad.inMinutes;
+      return 'Hace $minutos ${minutos == 1 ? 'minuto' : 'minutos'}';
+    }
+
+    if (antiguedad.inDays < 1) {
+      final horas = antiguedad.inHours;
+      return 'Hace $horas ${horas == 1 ? 'hora' : 'horas'}';
+    }
+
+    final dias = antiguedad.inDays;
+
+    return 'Hace $dias ${dias == 1 ? 'día' : 'días'}';
+  }
+
+  Widget _construirIndicadorAntiguedad(DateTime fecha) {
+    final antiguedad = DateTime.now().difference(fecha);
+
+    final Color fondo;
+    final Color texto;
+
+    if (antiguedad.isNegative) {
+      fondo = const Color(0xFFF1F1F1);
+      texto = TemaPatitas.colorTextoSecundario;
+    } else if (antiguedad.inHours < 24) {
+      fondo = const Color(0xFFE4F7EC);
+      texto = TemaPatitas.colorVerdeEsmeralda;
+    } else if (antiguedad.inHours < 72) {
+      fondo = const Color(0xFFFFF4CC);
+      texto = const Color(0xFF795B00);
+    } else {
+      fondo = const Color(0xFFFFE4CC);
+      texto = const Color(0xFF9A4100);
+    }
+
+    return _construirInsigniaInformativa(
+      icono: Icons.schedule_rounded,
+      texto: _formatearAntiguedadAvistamiento(fecha),
+      colorFondo: fondo,
+      colorTexto: texto,
+    );
+  }
+
   Widget _construirMetricaRuta(IconData icono, String texto) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -713,6 +875,46 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
         ],
       ),
     );
+  }
+
+  String _formatearDistanciaRuta(double metros) {
+    if (metros == 0) {
+      return '0 m';
+    }
+
+    if (metros < 1) {
+      return 'Menos de 1 m';
+    }
+
+    if (metros < 1000) {
+      return '${metros.round()} m';
+    }
+
+    return '${(metros / 1000).toStringAsFixed(2)} km';
+  }
+
+  String _formatearDuracionRuta(double segundos) {
+    if (segundos == 0) {
+      return '0 min';
+    }
+
+    if (segundos < 60) {
+      return 'Menos de 1 min';
+    }
+
+    final minutosTotales = (segundos / 60).round();
+    final horas = minutosTotales ~/ 60;
+    final minutos = minutosTotales % 60;
+
+    if (horas == 0) {
+      return '$minutos min';
+    }
+
+    if (minutos == 0) {
+      return '$horas h';
+    }
+
+    return '$horas h $minutos min';
   }
 
   Widget _construirEncabezadoMapa() {
@@ -1164,13 +1366,16 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
               top: 10,
               child: Column(
                 children: [
-                  _BotonControlFlotanteMapa(
-                    llave: const Key('boton_centrar_campus_mapa'),
-                    icono: Icons.school_rounded,
-                    descripcion: 'Centrar en el campus',
-                    colorIcono: TemaPatitas.colorMarronOscuro,
-                    alPresionar: _centrarEnCampusMatriz,
-                  ),
+                  if (!_esModoRuta) ...[
+                    _BotonControlFlotanteMapa(
+                      llave: const Key('boton_centrar_campus_mapa'),
+                      icono: Icons.school_rounded,
+                      descripcion: 'Centrar en el campus',
+                      colorIcono: TemaPatitas.colorMarronOscuro,
+                      alPresionar: _centrarEnCampusMatriz,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   const SizedBox(height: 8),
                   _BotonControlFlotanteMapa(
                     llave: const Key('boton_mi_ubicacion_mapa'),
@@ -1383,18 +1588,20 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
                   : 'Actualizar mi ubicación',
             ),
           ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const Key('boton_volver_centro_campus'),
-            style: estiloBotonSecundarioVerde(),
-            onPressed: _centrarEnCampusMatriz,
-            icon: const Icon(Icons.school_outlined, size: 19),
-            label: Text(
-              _sede == 'matriz'
-                  ? 'Centrar en Campus Matriz ESPOCH'
-                  : 'Centrar en Tunshi',
+          if (!_esModoRuta) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('boton_volver_centro_campus'),
+              style: estiloBotonSecundarioVerde(),
+              onPressed: _centrarEnCampusMatriz,
+              icon: const Icon(Icons.school_outlined, size: 19),
+              label: Text(
+                _sede == 'matriz'
+                    ? 'Centrar en Campus Matriz ESPOCH'
+                    : 'Centrar en Tunshi',
+              ),
             ),
-          ),
+          ],
           if (_solicitandoUbicacion) ...[
             const SizedBox(height: 14),
             Container(

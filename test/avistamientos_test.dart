@@ -877,8 +877,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Ruta al avistamiento de Canela'), findsOneWidget);
-      expect(find.text('Distancia: 0.34 km'), findsOneWidget);
-      expect(find.text('Tiempo estimado: 4.2 min'), findsOneWidget);
+      expect(find.text('Distancia: 340 m'), findsOneWidget);
+      expect(find.text('Tiempo estimado: 4 min'), findsOneWidget);
       expect(find.byKey(const Key('marcador_destino_ruta')), findsOneWidget);
     },
   );
