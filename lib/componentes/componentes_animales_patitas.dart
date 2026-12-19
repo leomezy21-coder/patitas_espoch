@@ -183,6 +183,19 @@ class InsigniaEstadoAnimal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final estado = animal.estadoGeneral;
+    if (estado == 'precaucion') {
+      return const Chip(
+        backgroundColor: Color(0xFFFFF3CD),
+        avatar: Icon(Icons.warning_amber_rounded, color: Color(0xFF805400)),
+        label: Text(
+          'Precaución',
+          style: TextStyle(
+            color: Color(0xFF805400),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
     if (estado == 'pendiente') {
       return Semantics(
         label: 'Estado general: Pendiente',
@@ -238,6 +251,23 @@ class InsigniaEstadoAnimal extends StatelessWidget {
           texto,
           style: TextStyle(color: color, fontWeight: FontWeight.w700),
         ),
+      ),
+    );
+  }
+}
+
+/// Aviso independiente del estado sanitario: conserva la alerta si hay riesgo.
+class AvisoReevaluacionAnimal extends StatelessWidget {
+  const AvisoReevaluacionAnimal({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Text(
+      'Precaución: animal pendiente de reevaluación.',
+      style: TextStyle(
+        color: Color(0xFF805400),
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
       ),
     );
   }

@@ -907,6 +907,10 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
   }
 
   List<Widget> _contenidoInformacion() => [
+    if (animal.reevaluacionPendiente) ...[
+      const AvisoReevaluacionAnimal(),
+      const SizedBox(height: 10),
+    ],
     _TarjetaInformacionAnimal(
       titulo: 'Información general',
       icono: Icons.info_outline,

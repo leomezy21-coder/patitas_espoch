@@ -139,9 +139,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(entorno.llamadas, 0);
     expect(entorno.reabierta, isFalse);
+    expect(entorno.proveedor.animales.single.versionFicha, 1);
+    expect(
+      find.widgetWithText(FilledButton, 'Evaluación de vacunación'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('emitir_recomendacion_$_idAnimal')),
-      findsOneWidget,
+      findsNothing,
     );
   });
 

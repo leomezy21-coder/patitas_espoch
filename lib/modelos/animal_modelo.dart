@@ -54,6 +54,7 @@ class AnimalModelo {
   final String estadoVacunacion;
   final String estadoComportamiento;
   final String estadoGeneralServidor;
+  final bool reevaluacionPendiente;
   final String observacionRevision;
   final String observacionVacunacion;
   final List<VacunacionAnimal> historialVacunaciones;
@@ -88,6 +89,7 @@ class AnimalModelo {
     this.estadoVacunacion = 'pendiente',
     this.estadoComportamiento = 'pendiente',
     this.estadoGeneralServidor = 'pendiente',
+    this.reevaluacionPendiente = false,
     this.observacionRevision = '',
     this.observacionVacunacion = '',
     this.historialVacunaciones = const [],
@@ -102,6 +104,7 @@ class AnimalModelo {
         estadoComportamiento == 'desfavorable') {
       return 'requiere_atencion';
     }
+    if (reevaluacionPendiente) return 'precaucion';
     if (!esDemostracion &&
         estadoGeneralServidor == 'seguro' &&
         estadoVacunacion == 'favorable' &&
@@ -256,6 +259,7 @@ class AnimalModelo {
       estadoVacunacion: texto('estado_vacunacion'),
       estadoComportamiento: texto('estado_comportamiento'),
       estadoGeneralServidor: texto('estado_general'),
+      reevaluacionPendiente: datos['reevaluacion_pendiente'] == true,
       observacionRevision: texto('observacion_revision'),
       observacionVacunacion: texto('observacion_vacunacion'),
       historialVacunaciones: historial,

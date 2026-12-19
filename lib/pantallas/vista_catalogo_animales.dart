@@ -639,11 +639,7 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
             PantallaFichaAnimal(animal: animal, perfil: widget.perfil),
       ),
     );
-    if (mounted &&
-        (widget.soloFichasPendientesSalud ||
-            widget.soloRegistrosPendientesRevision ||
-            _estiloRevision) &&
-        widget.animales == null) {
+    if (mounted && widget.animales == null) {
       await _cargar();
     }
   }
@@ -1558,6 +1554,10 @@ class VistaCatalogoAnimalesEstado extends State<VistaCatalogoAnimales> {
                         const SizedBox(height: 3),
                       ],
                       InsigniaEstadoAnimal(animal: animal),
+                      if (animal.reevaluacionPendiente) ...[
+                        const SizedBox(height: 6),
+                        const AvisoReevaluacionAnimal(),
+                      ],
                       if (!animal.activo) ...[
                         const SizedBox(height: 6),
                         Container(

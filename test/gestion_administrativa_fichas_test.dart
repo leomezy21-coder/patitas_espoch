@@ -30,6 +30,8 @@ AnimalModelo ficha({
   bool activa = true,
   String? responsable,
   int version = 1,
+  String vacunacion = 'pendiente',
+  String comportamiento = 'pendiente',
 }) {
   return AnimalModelo.desdeSupabase({
     'id_animal': idFicha,
@@ -40,8 +42,8 @@ AnimalModelo ficha({
     'revision_asignada_a': responsable,
     'version_ficha': version,
     'ciclo_revision': 1,
-    'estado_vacunacion': 'pendiente',
-    'estado_comportamiento': 'pendiente',
+    'estado_vacunacion': vacunacion,
+    'estado_comportamiento': comportamiento,
     'vacunaciones': <dynamic>[],
   });
 }
@@ -154,11 +156,15 @@ Future<void> montarTrabajo(
   bool errorVerificacion = false,
   String responsable = idAdministrador,
   int version = 1,
+  String vacunacion = 'pendiente',
+  String comportamiento = 'pendiente',
 }) async {
   final animal = ficha(
     estado: 'en_revision',
     responsable: responsable,
     version: version,
+    vacunacion: vacunacion,
+    comportamiento: comportamiento,
   );
   proveedor.animales = [animal];
   ServicioAnimales.configurarProveedorPrueba(proveedor);
@@ -697,7 +703,30 @@ void main() {
     },
   );
 
-  testWidgets('GFA-19: verificación vigente habilita solo recomendación', (
+  testWidgets(
+    'GFA-19: verificación y evaluaciones completas habilitan recomendación',
+    (tester) async {
+      await montarTrabajo(
+        tester,
+        proveedor,
+        verificacion: verificacionDePrueba('verificada'),
+        vacunacion: 'favorable',
+        comportamiento: 'favorable',
+      );
+      expect(
+        find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+        findsOneWidget,
+      );
+      expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
+      expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
+      expect(
+        find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('GFA-19A: verificación vigente exige vacunación pendiente', (
     tester,
   ) async {
     await montarTrabajo(
@@ -706,15 +735,26 @@ void main() {
       verificacion: verificacionDePrueba('verificada'),
     );
     expect(
-      find.byKey(ValueKey('emitir_recomendacion_$idFicha')),
+      find.widgetWithText(FilledButton, 'Evaluación de vacunación'),
       findsOneWidget,
     );
-    expect(find.byKey(ValueKey('editar_ficha_$idFicha')), findsNothing);
-    expect(find.byKey(ValueKey('cambiar_fotografia_$idFicha')), findsNothing);
-    expect(
-      find.byKey(ValueKey('verificar_fisicamente_$idFicha')),
-      findsNothing,
+    expect(find.byKey(ValueKey('emitir_recomendacion_$idFicha')), findsNothing);
+  });
+
+  testWidgets('GFA-19B: vacunación evaluada exige conducta pendiente', (
+    tester,
+  ) async {
+    await montarTrabajo(
+      tester,
+      proveedor,
+      verificacion: verificacionDePrueba('verificada'),
+      vacunacion: 'favorable',
     );
+    expect(
+      find.widgetWithText(FilledButton, 'Evaluación de comportamiento'),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('emitir_recomendacion_$idFicha')), findsNothing);
   });
 
   testWidgets(
