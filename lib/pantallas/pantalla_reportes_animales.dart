@@ -49,7 +49,13 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
         (!widget.perfil.activo ||
             widget.perfil.rolActivo != RolUsuario.administrador)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Decisiones pendientes')),
+        backgroundColor: TemaPatitas.colorCremaFondo,
+        appBar: AppBar(
+          backgroundColor: TemaPatitas.colorCremaFondo,
+          foregroundColor: TemaPatitas.colorMarronOscuro,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Decisiones pendientes'),
+        ),
         body: const Center(child: Text('Acceso reservado a administradores.')),
       );
     }
@@ -76,6 +82,7 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
     final actualizarEnBarra =
         personal || revision || widget.soloRegistrosPendientesRevision;
     return Scaffold(
+      backgroundColor: TemaPatitas.colorCremaFondo,
       appBar: AppBar(
         toolbarHeight: personal || revision
             ? (MediaQuery.textScalerOf(context).scale(18) > 24 ? 112 : 64)
@@ -90,10 +97,9 @@ class _PantallaReportesAnimalesEstado extends State<PantallaReportesAnimales> {
                 ),
               )
             : Text(titulo),
-        backgroundColor: actualizarEnBarra ? TemaPatitas.colorCremaFondo : null,
-        foregroundColor: actualizarEnBarra
-            ? TemaPatitas.colorMarronOscuro
-            : null,
+        backgroundColor: TemaPatitas.colorCremaFondo,
+        foregroundColor: TemaPatitas.colorMarronOscuro,
+        surfaceTintColor: Colors.transparent,
         actions: [
           // Conserva el acceso sanitario anterior sin duplicar tarjetas en Inicio.
           if (revision &&

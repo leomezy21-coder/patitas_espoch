@@ -32,10 +32,10 @@ test('Acepta solo la foto del UUID y nube esperados, con dimensiones y formato v
     assert.throws(()=>validarRespuestaFoto({...foto,...parcial},p,'prueba'));
   }
 });
-test('Firma Cloudinary ordena los parametros y usa SHA1 sin exponer secretos',async()=>{
+test('Firma Cloudinary ordena los parametros y usa SHA256 sin exponer secretos',async()=>{
   const firma=await firmaCloudinary({timestamp:'123',public_id:'x'},'secreto');
   const {createHash}=await import('node:crypto');
-  assert.equal(firma,createHash('sha1').update('public_id=x&timestamp=123secreto').digest('hex'));
+  assert.equal(firma,createHash('sha256').update('public_id=x&timestamp=123secreto').digest('hex'));
 });
 test('SQL separa privilegios de alta, revision y evaluacion; sin estado general editable',async()=>{
   const sql=await readFile(new URL('../supabase/sql/02_registro_revision_animales.sql',import.meta.url),'utf8');

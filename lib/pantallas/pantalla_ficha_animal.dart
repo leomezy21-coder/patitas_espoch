@@ -244,7 +244,13 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => Scaffold(
-            appBar: AppBar(title: Text('Ruta hacia ${animal.nombre}')),
+            backgroundColor: ColoresAnimalesPatitas.crema,
+            appBar: AppBar(
+              backgroundColor: ColoresAnimalesPatitas.crema,
+              foregroundColor: ColoresAnimalesPatitas.cafe,
+              surfaceTintColor: Colors.transparent,
+              title: Text('Ruta hacia ${animal.nombre}'),
+            ),
             body: VistaMapaCampus(
               perfil: widget.perfil!,
               proveedorTeselas: widget.proveedorTeselasMapa,
@@ -637,7 +643,13 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
   Widget build(BuildContext context) {
     if (_eliminada) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Ficha eliminada')),
+        backgroundColor: ColoresAnimalesPatitas.crema,
+        appBar: AppBar(
+          backgroundColor: ColoresAnimalesPatitas.crema,
+          foregroundColor: ColoresAnimalesPatitas.cafe,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Ficha eliminada'),
+        ),
         body: const Center(child: Text('La ficha ya no está disponible.')),
       );
     }
@@ -1258,7 +1270,13 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => Scaffold(
-              appBar: AppBar(title: Text('Avistamientos de ${animal.nombre}')),
+              backgroundColor: ColoresAnimalesPatitas.crema,
+              appBar: AppBar(
+                backgroundColor: ColoresAnimalesPatitas.crema,
+                foregroundColor: ColoresAnimalesPatitas.cafe,
+                surfaceTintColor: Colors.transparent,
+                title: Text('Avistamientos de ${animal.nombre}'),
+              ),
               body: SafeArea(
                 child: ListView(
                   children: [

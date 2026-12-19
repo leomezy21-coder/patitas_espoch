@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../modelos/animal_modelo.dart';
 import '../modelos/geocerca_modelo.dart';
 import '../servicios/servicio_geocercas.dart';
+import '../tema/tema_patitas.dart';
 
 /// El servidor verifica que la sesión corresponda a un administrador activo.
 class PantallaZonaHabitual extends StatefulWidget {
@@ -89,7 +90,13 @@ class _EstadoZonaHabitual extends State<PantallaZonaHabitual> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_guardando,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Zona habitual')),
+      backgroundColor: TemaPatitas.colorCremaFondo,
+      appBar: AppBar(
+        backgroundColor: TemaPatitas.colorCremaFondo,
+        foregroundColor: TemaPatitas.colorMarronOscuro,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Zona habitual'),
+      ),
       body: _cargando
           ? const Center(child: CircularProgressIndicator())
           : ListView(
