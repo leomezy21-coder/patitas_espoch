@@ -1,0 +1,42 @@
+CREATE OR REPLACE FUNCTION privado.ficha_animal_json(p_id uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+
+    SELECT
+        privado.ficha_animal_json_base_89(
+            a.id_animal
+        )
+        ||
+        jsonb_build_object(
+            'ciclo_revision',
+                a.ciclo_revision,
+
+            'version_ficha',
+                a.version_ficha,
+
+            'revision_asignada_a',
+                CASE
+                    WHEN privado.es_personal_autorizado()
+                    THEN a.revision_asignada_a
+                    ELSE NULL
+                END,
+
+            'revision_asignada_en',
+                a.revision_asignada_en,
+
+            'revision_iniciada_en',
+                a.revision_iniciada_en,
+
+            'revision_actualizada_en',
+                a.revision_actualizada_en
+        )
+    FROM public.animales a
+    WHERE a.id_animal = p_id
+      AND privado.puede_ver_ficha_animal(
+          a.id_animal
+      );
+
+$function$;
