@@ -41,6 +41,7 @@ class VistaMapaCampus extends StatefulWidget {
   final RutaCalculada? rutaInicial;
   final String? nombreAnimalRuta;
   final String? detalleAvistamientoRuta;
+  final AvistamientoModelo? avistamientoRuta;
 
   //fin openrouter
 
@@ -61,6 +62,7 @@ class VistaMapaCampus extends StatefulWidget {
     this.rutaInicial,
     this.nombreAnimalRuta,
     this.detalleAvistamientoRuta,
+    this.avistamientoRuta,
 
     //fin openrouter
   });
@@ -70,6 +72,7 @@ class VistaMapaCampus extends StatefulWidget {
 }
 
 class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
+  bool get _esModoRuta => widget.rutaInicial != null;
   late final MapController _controladorMapa;
   double _zoomActual = ServicioUbicacionCampus.zoomInicialCampus;
   int _versionCapaTeselas = 0;
@@ -572,7 +575,7 @@ class _VistaMapaCampusEstado extends State<VistaMapaCampus> {
               _construirMarcoMapaInteractivo(),
 
               // Información de la ruta calculada por OpenRouteService
-              if (widget.rutaInicial != null) ...[
+              if (_esModoRuta) ...[
                 const SizedBox(height: 12),
                 Card(
                   key: const Key('tarjeta_resumen_ruta_mapa'),

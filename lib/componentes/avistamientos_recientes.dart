@@ -157,6 +157,7 @@ class _EstadoAvistamientosRecientes extends State<AvistamientosRecientes> {
               nombreAnimalRuta: reporte.nombreAnimal,
               detalleAvistamientoRuta:
                   '${reporte.fechaVisible} (${reporte.coordenadas})',
+              avistamientoRuta: reporte,
             ),
           ),
         ),

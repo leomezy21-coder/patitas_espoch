@@ -252,6 +252,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
               nombreAnimalRuta: animal.nombre,
               detalleAvistamientoRuta:
                   '${ultimo.fechaVisible} (${ultimo.coordenadas})',
+              avistamientoRuta: ultimo,
             ),
           ),
         ),

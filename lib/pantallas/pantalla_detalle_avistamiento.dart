@@ -153,6 +153,7 @@ class _EstadoDetalleAvistamiento extends State<PantallaDetalleAvistamiento> {
               nombreAnimalRuta: _reporte.nombreAnimal,
               detalleAvistamientoRuta:
                   '${_reporte.fechaVisible} (${_reporte.coordenadas})',
+              avistamientoRuta: _reporte,
             ),
           ),
         ),
