@@ -341,6 +341,12 @@ class _PantallaDecisionAdministrativaAnimalEstado
             _responsables,
           ),
         ),
+        _dato(
+          'Zona habitual',
+          _animal.zonaHabitual.trim().isEmpty
+              ? 'Sin asignar'
+              : _animal.zonaHabitual.trim(),
+        ),
         _dato('Motivo de la recomendación', _datosRecomendacion['motivo']),
         if (_datosRecomendacion['observaciones_resueltas_confirmadas'] == true)
           _dato('Confirmación del responsable', 'Observaciones resueltas'),

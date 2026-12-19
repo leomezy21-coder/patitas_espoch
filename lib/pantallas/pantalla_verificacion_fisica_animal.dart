@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../componentes/componentes_gestion_animal.dart';
 import '../componentes/componentes_revision_animal.dart';
 import '../modelos/animal_modelo.dart';
+import '../modelos/geocerca_modelo.dart';
 import '../modelos/perfil_usuario_modelo.dart';
 import '../modelos/revision_animal_modelo.dart';
 import '../servicios/servicio_animales.dart';
+import '../servicios/servicio_geocercas.dart';
 import '../servicios/servicio_revision_animales.dart';
 import '../tema/tema_patitas.dart';
 
@@ -45,6 +47,12 @@ class _PantallaVerificacionFisicaAnimalEstado
   bool _errorFoto = false;
   bool _reintentandoFoto = false;
 
+  List<GeocercaModelo> _sectores = const [];
+  bool _cargandoZonas = false;
+  String? _errorZonas;
+  String? _idZonaSeleccionada;
+  String? _zonaHabitualActual;
+
   static const _cafe = Color(0xFF594434);
   static const _borde = Color(0xFFEBD2B0);
 
@@ -59,6 +67,43 @@ class _PantallaVerificacionFisicaAnimalEstado
       !_animal.esDemostracion &&
       _animal.permiteVerificacionFisica &&
       _animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario);
+
+  @override
+  void initState() {
+    super.initState();
+    _zonaHabitualActual = _animal.idZonaHabitual;
+    _idZonaSeleccionada = _animal.idZonaHabitual;
+    if (_puedeVerificar) {
+      _cargarSectores();
+    }
+  }
+
+  Future<void> _cargarSectores() async {
+    if (!mounted) return;
+    setState(() {
+      _cargandoZonas = true;
+      _errorZonas = null;
+    });
+    try {
+      final zonas = await ServicioGeocercas.proveedor.listar();
+      if (!mounted) return;
+      final sectores = zonas
+          .where((z) => !z.esCampus && z.nivel == 'sector')
+          .toList();
+      setState(() {
+        _sectores = sectores;
+        if (_idZonaSeleccionada != null &&
+            !sectores.any((s) => s.id == _idZonaSeleccionada)) {
+          _idZonaSeleccionada = null;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _errorZonas = ServicioGeocercas.mensajeError(error));
+    } finally {
+      if (mounted) setState(() => _cargandoZonas = false);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -407,13 +452,30 @@ class _PantallaVerificacionFisicaAnimalEstado
     });
 
     try {
+      if (_localizado == true &&
+          _idZonaSeleccionada != null &&
+          _idZonaSeleccionada!.isNotEmpty &&
+          _idZonaSeleccionada != _zonaHabitualActual) {
+        final actualizado = await ServicioGeocercas.proveedor.asignar(
+          idAnimal: _animal.id,
+          idZona: _idZonaSeleccionada,
+          zonaEsperada: _zonaHabitualActual,
+        );
+        _zonaHabitualActual = actualizado.idZonaHabitual;
+        ServicioAnimales.notificarCambio();
+      }
+
       await ServicioRevisionAnimales.registrarVerificacion(solicitud);
 
       if (!mounted) return;
 
       Navigator.of(context).pop(true);
     } catch (error) {
-      _mostrarError(ServicioAnimales.mensajeError(error));
+      _mostrarError(
+        error is ErrorGeocercas
+            ? error.mensaje
+            : ServicioAnimales.mensajeError(error),
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -475,6 +537,76 @@ class _PantallaVerificacionFisicaAnimalEstado
                       ),
 
                       if (_localizado == true) ...[
+                        const SizedBox(height: 16),
+
+                        _seccion(
+                          titulo: 'Zona habitual observada',
+                          icono: Icons.location_on_outlined,
+                          contenido: [
+                            if (_animal.zonaHabitual.trim().isNotEmpty) ...[
+                              Text(
+                                'Zona habitual actual: ${_animal.zonaHabitual.trim()}',
+                                style: const TextStyle(
+                                  color: _cafe,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ] else ...[
+                              const Text(
+                                'Esta ficha aún no tiene una zona habitual asignada. Puedes confirmar o seleccionar el sector observado.',
+                                style: TextStyle(color: Color(0xFF6B6259)),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (_cargandoZonas)
+                              const LinearProgressIndicator()
+                            else if (_errorZonas != null) ...[
+                              Text(
+                                _errorZonas!,
+                                style: const TextStyle(
+                                  color: Color(0xFF991B1B),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _guardando ? null : _cargarSectores,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Reintentar sectores'),
+                              ),
+                            ] else if (_sectores.isNotEmpty)
+                              DropdownButtonFormField<String>(
+                                key: ValueKey(
+                                  'verificacion_zona_${_sectores.length}_$_idZonaSeleccionada',
+                                ),
+                                initialValue:
+                                    _sectores.any(
+                                      (z) => z.id == _idZonaSeleccionada,
+                                    )
+                                    ? _idZonaSeleccionada
+                                    : null,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Sector habitual en el campus',
+                                  border: OutlineInputBorder(),
+                                ),
+                                hint: const Text('Selecciona un sector'),
+                                items: _sectores
+                                    .map(
+                                      (z) => DropdownMenuItem<String>(
+                                        value: z.id,
+                                        child: Text(z.etiqueta, maxLines: 2),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _guardando
+                                    ? null
+                                    : (valor) => setState(
+                                        () => _idZonaSeleccionada = valor,
+                                      ),
+                              ),
+                          ],
+                        ),
+
                         const SizedBox(height: 16),
 
                         _seccion(

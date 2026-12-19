@@ -390,13 +390,22 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
     }
   }
 
-  Future<void> _asignarZonaHabitual() async {
-    final perfil = widget.perfil;
-    if (perfil == null ||
-        !perfil.activo ||
-        perfil.rol != RolUsuario.administrador ||
+  bool get _puedeAsignarZona {
+    final perfilActual = widget.perfil;
+    if (perfilActual == null ||
+        !perfilActual.activo ||
         !animal.activo ||
-        animal.esDemostracion ||
+        animal.esDemostracion) {
+      return false;
+    }
+    if (perfilActual.rolActivo == RolUsuario.administrador) return true;
+    return perfilActual.rolActivo == RolUsuario.personalAutorizado &&
+        animal.permiteVerificacionFisica &&
+        animal.revisionAsignadaAlUsuario(perfilActual.idUsuario);
+  }
+
+  Future<void> _asignarZonaHabitual() async {
+    if (!_puedeAsignarZona ||
         _cargando ||
         _archivando ||
         _desarchivando ||
@@ -1037,9 +1046,7 @@ class _EstadoFichaAnimal extends State<PantallaFichaAnimal>
           },
         ),
 
-      if (perfilActual.rol == RolUsuario.administrador &&
-          animal.activo &&
-          !animal.esDemostracion)
+      if (_puedeAsignarZona)
         _construirBotonAccionSecundaria(
           contextoMenu: contextoMenu,
           etiqueta: 'Asignar zona habitual',

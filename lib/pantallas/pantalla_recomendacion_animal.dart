@@ -81,9 +81,15 @@ class _PantallaRecomendacionAnimalEstado
   String get _resultadoVerificacion =>
       _datosVerificacion['resultado']?.toString() ?? '';
 
+  bool get _tieneZonaHabitualValida =>
+      _animal.idZonaHabitual != null &&
+      _animal.idZonaHabitual!.trim().isNotEmpty &&
+      _animal.zonaHabitual.trim().isNotEmpty;
+
   bool get _permiteFavorable =>
       _verificacionVigente &&
-      (_resultadoVerificacion == 'verificada' || _requiereConfirmacion);
+      (_resultadoVerificacion == 'verificada' || _requiereConfirmacion) &&
+      _tieneZonaHabitualValida;
 
   bool get _esDesfavorable =>
       _recomendacion == TipoRecomendacionRevision.desfavorable;
@@ -342,10 +348,17 @@ class _PantallaRecomendacionAnimalEstado
                       if (!habilitada) ...[
                         const SizedBox(height: 6),
 
-                        const Text(
-                          'No disponible para el resultado '
-                          'actual de la verificación.',
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        Text(
+                          (_verificacionVigente &&
+                                  (_resultadoVerificacion == 'verificada' ||
+                                      _requiereConfirmacion) &&
+                                  !_tieneZonaHabitualValida)
+                              ? 'Asigna una zona habitual válida antes de emitir una recomendación favorable.'
+                              : 'No disponible para el resultado actual de la verificación.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey,
+                          ),
                         ),
                       ],
                     ],
@@ -549,6 +562,22 @@ class _PantallaRecomendacionAnimalEstado
           const SizedBox(height: 16),
 
           _resumenVerificacion(),
+
+          if (_verificacionVigente &&
+              (_resultadoVerificacion == 'verificada' ||
+                  _requiereConfirmacion) &&
+              !_tieneZonaHabitualValida) ...[
+            const SizedBox(height: 16),
+
+            _aviso(
+              mensaje:
+                  'Esta ficha aún no tiene una zona habitual asignada. '
+                  'Asigna un sector válido antes de emitir una recomendación favorable.',
+              color: const Color(0xFF805000),
+              fondo: const Color(0xFFFFEDC2),
+              icono: Icons.location_off_outlined,
+            ),
+          ],
 
           if (_verificacionVigente) ...[
             const SizedBox(height: 16),

@@ -5,7 +5,8 @@ import '../modelos/geocerca_modelo.dart';
 import '../servicios/servicio_geocercas.dart';
 import '../tema/tema_patitas.dart';
 
-/// El servidor verifica que la sesión corresponda a un administrador activo.
+/// El servidor verifica que la sesión corresponda a un administrador activo
+/// o al personal autorizado responsable asignado en revisión.
 class PantallaZonaHabitual extends StatefulWidget {
   final AnimalModelo animal;
   const PantallaZonaHabitual({super.key, required this.animal});
