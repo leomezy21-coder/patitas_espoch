@@ -6,6 +6,8 @@ enum EtapaTrabajoRevision {
   verificar,
   corregir,
   volverAVerificar,
+  evaluarVacunacion,
+  evaluarComportamiento,
   recomendar,
   identidadNoConfirmada,
   decision,
@@ -81,10 +83,39 @@ bool correccionPendienteTrabajo(
       false;
 }
 
+EtapaTrabajoRevision etapaEvaluacionesIniciales(
+  AnimalModelo animal, {
+  bool vacunacionCompletada = false,
+  bool comportamientoCompletado = false,
+}) {
+  final vacunacionEvaluada =
+      vacunacionCompletada ||
+      animal.estadoVacunacion == 'favorable' ||
+      animal.estadoVacunacion == 'desfavorable';
+
+  final comportamientoEvaluado =
+      comportamientoCompletado ||
+      animal.estadoComportamiento == 'favorable' ||
+      animal.estadoComportamiento == 'desfavorable';
+
+  if (!vacunacionEvaluada) {
+    return EtapaTrabajoRevision.evaluarVacunacion;
+  }
+
+  if (!comportamientoEvaluado) {
+    return EtapaTrabajoRevision.evaluarComportamiento;
+  }
+
+  return EtapaTrabajoRevision.recomendar;
+}
+
 EtapaTrabajoRevision etapaTrabajoRevision(
   AnimalModelo animal,
-  Map<String, dynamic> verificacion,
-) {
+  Map<String, dynamic> verificacion, {
+  bool integrarEvaluaciones = false,
+  bool vacunacionCompletada = false,
+  bool comportamientoCompletado = false,
+}) {
   if (!animal.activo || animal.estaAprobada || animal.estaRechazada) {
     return EtapaTrabajoRevision.finalizada;
   }
@@ -97,11 +128,19 @@ EtapaTrabajoRevision etapaTrabajoRevision(
   if (!verificacionActualTrabajo(animal, verificacion)) {
     return EtapaTrabajoRevision.verificar;
   }
+  final etapaPosterior = integrarEvaluaciones
+      ? etapaEvaluacionesIniciales(
+          animal,
+          vacunacionCompletada: vacunacionCompletada,
+          comportamientoCompletado: comportamientoCompletado,
+        )
+      : EtapaTrabajoRevision.recomendar;
+
   return switch (datosVerificacionTrabajo(verificacion)['resultado']) {
-    'verificada' => EtapaTrabajoRevision.recomendar,
+    'verificada' => etapaPosterior,
     'con_observaciones' =>
       requiereConfirmacionObservacionesTrabajo(animal, verificacion)
-          ? EtapaTrabajoRevision.recomendar
+          ? etapaPosterior
           : EtapaTrabajoRevision.corregir,
     'no_localizada' => EtapaTrabajoRevision.volverAVerificar,
     'no_coincide' => EtapaTrabajoRevision.identidadNoConfirmada,
@@ -114,6 +153,24 @@ EtapaTrabajoRevision? siguienteEtapaAutomatica(
   EtapaTrabajoRevision completada,
   EtapaTrabajoRevision actual,
 ) {
+  if ((completada == EtapaTrabajoRevision.verificar ||
+          completada == EtapaTrabajoRevision.volverAVerificar ||
+          completada == EtapaTrabajoRevision.corregir) &&
+      (actual == EtapaTrabajoRevision.evaluarVacunacion ||
+          actual == EtapaTrabajoRevision.evaluarComportamiento)) {
+    return actual;
+  }
+
+  if (completada == EtapaTrabajoRevision.evaluarVacunacion &&
+      (actual == EtapaTrabajoRevision.evaluarComportamiento ||
+          actual == EtapaTrabajoRevision.recomendar)) {
+    return actual;
+  }
+
+  if (completada == EtapaTrabajoRevision.evaluarComportamiento &&
+      actual == EtapaTrabajoRevision.recomendar) {
+    return actual;
+  }
   if ((completada == EtapaTrabajoRevision.verificar ||
           completada == EtapaTrabajoRevision.volverAVerificar) &&
       (actual == EtapaTrabajoRevision.corregir ||

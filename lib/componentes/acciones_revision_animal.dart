@@ -446,6 +446,12 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
   Future<void> _emitirRecomendacion() async {
     if (!_puedeRecomendar || _ocupado) return;
 
+    // El personal autorizado debe continuar desde el espacio de trabajo.
+    if (_esPersonalAutorizado) {
+      await _abrirRevision();
+      return;
+    }
+
     final resultado = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) =>
@@ -464,6 +470,12 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
 
   Future<void> _verificarFisicamente() async {
     if (!_puedeVerificar || _ocupado) return;
+
+    // El personal autorizado debe continuar desde el espacio de trabajo.
+    if (_esPersonalAutorizado) {
+      await _abrirRevision();
+      return;
+    }
 
     final resultado = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -901,24 +913,35 @@ class _AccionesRevisionAnimalEstado extends State<AccionesRevisionAnimal> {
             ),
           ),
 
-        if (_puedeRecomendar)
+        if (_puedeRecomendar &&
+            (!_esPersonalAutorizado || !widget.mostrarAccesoRevision))
           FilledButton.icon(
             key: ValueKey('emitir_recomendacion_${_animal.id}'),
             onPressed: _emitirRecomendacion,
             icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
-            label: const Text('Emitir recomendación'),
+            label: Text(
+              _esPersonalAutorizado
+                  ? 'Continuar revisión'
+                  : 'Emitir recomendación',
+            ),
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF6B21A8),
               foregroundColor: Colors.white,
             ),
           ),
 
-        if (_puedeVerificar)
+        if (_puedeVerificar &&
+            (!_esPersonalAutorizado ||
+                (!widget.mostrarAccesoRevision && !_puedeRecomendar)))
           FilledButton.icon(
             key: ValueKey('verificar_fisicamente_${_animal.id}'),
             onPressed: _verificarFisicamente,
             icon: const Icon(Icons.fact_check_outlined, size: 18),
-            label: const Text('Verificar físicamente'),
+            label: Text(
+              _esPersonalAutorizado
+                  ? 'Verificar desde revisión'
+                  : 'Verificar físicamente',
+            ),
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF14563C),
               foregroundColor: Colors.white,

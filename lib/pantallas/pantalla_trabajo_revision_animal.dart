@@ -15,6 +15,7 @@ import 'pantalla_recomendacion_animal.dart';
 import 'pantalla_decision_administrativa_animal.dart';
 import 'pantalla_verificacion_fisica_animal.dart';
 import '../tema/tema_patitas.dart';
+import 'pantalla_evaluar_animal.dart';
 
 class PantallaTrabajoRevisionAnimal extends StatefulWidget {
   final AnimalModelo animal;
@@ -46,6 +47,8 @@ class _PantallaTrabajoRevisionAnimalEstado
 
   int _consulta = 0;
   bool _flujoEnCurso = false;
+  bool _vacunacionCompletada = false;
+  bool _comportamientoCompletado = false;
 
   static const _cafe = Color(0xFF594434);
   static const _verde = Color(0xFF14563C);
@@ -55,6 +58,16 @@ class _PantallaTrabajoRevisionAnimalEstado
       widget.perfil.activo &&
       (widget.perfil.rolActivo == RolUsuario.administrador ||
           widget.perfil.rolActivo == RolUsuario.personalAutorizado);
+  EtapaTrabajoRevision _etapaActual(AnimalModelo animal) {
+    return etapaTrabajoRevision(
+      animal,
+      _verificacion,
+      integrarEvaluaciones:
+          widget.perfil.rolActivo == RolUsuario.personalAutorizado,
+      vacunacionCompletada: _vacunacionCompletada,
+      comportamientoCompletado: _comportamientoCompletado,
+    );
+  }
 
   @override
   void initState() {
@@ -174,6 +187,20 @@ class _PantallaTrabajoRevisionAnimalEstado
       if (!mounted || consulta != _consulta) return;
 
       setState(() {
+        final anterior = _animal;
+        if (anterior == null ||
+            encontrado == null ||
+            anterior.id != encontrado.id ||
+            anterior.versionFicha != encontrado.versionFicha ||
+            anterior.cicloRevision != encontrado.cicloRevision ||
+            anterior.revisionAsignadaA != encontrado.revisionAsignadaA ||
+            anterior.revisionAdministrativa !=
+                encontrado.revisionAdministrativa ||
+            datosVerificacionTrabajo(_verificacion)['id_verificacion'] !=
+                datosVerificacionTrabajo(verificacion)['id_verificacion']) {
+          _vacunacionCompletada = false;
+          _comportamientoCompletado = false;
+        }
         _animal = encontrado;
         _responsables = responsables;
         _devolucion = devolucion;
@@ -294,7 +321,7 @@ class _PantallaTrabajoRevisionAnimalEstado
       );
     }
 
-    final etapa = etapaTrabajoRevision(animal, _verificacion);
+    final etapa = _etapaActual(animal);
     final esResponsable = animal.revisionAsignadaAlUsuario(
       widget.perfil.idUsuario,
     );
@@ -325,6 +352,16 @@ class _PantallaTrabajoRevisionAnimalEstado
         'Animal no localizado',
         'La revisión queda pendiente hasta que puedas localizar al animal.',
         Icons.location_searching,
+      ),
+      EtapaTrabajoRevision.evaluarVacunacion => (
+        'Evaluación de vacunación',
+        'Registra y evalúa el estado de vacunación del animal.',
+        Icons.medical_services_outlined,
+      ),
+      EtapaTrabajoRevision.evaluarComportamiento => (
+        'Evaluación de comportamiento',
+        'Evalúa la conducta y registra recomendaciones de convivencia.',
+        Icons.pets,
       ),
       EtapaTrabajoRevision.recomendar => (
         'Recomendación',
@@ -481,17 +518,28 @@ class _PantallaTrabajoRevisionAnimalEstado
                   _dato('Correcciones observadas', observaciones),
                 ],
                 const SizedBox(height: 12),
-                AccionesRevisionAnimal(
-                  key: ValueKey(
-                    'trabajo_revision_${animal.id}_${animal.versionFicha}_${animal.revisionAsignadaA}_${animal.revisionAdministrativa}_${etapa.name}',
+                if (etapa == EtapaTrabajoRevision.evaluarVacunacion ||
+                    etapa == EtapaTrabajoRevision.evaluarComportamiento)
+                  FilledButton.icon(
+                    onPressed:
+                        !_flujoEnCurso && _puedeEjecutarEtapa(animal, etapa)
+                        ? () => _ejecutarFlujo(etapa)
+                        : null,
+                    icon: Icon(icono),
+                    label: Text(titulo),
+                  )
+                else
+                  AccionesRevisionAnimal(
+                    key: ValueKey(
+                      'trabajo_revision_${animal.id}_${animal.versionFicha}_${animal.revisionAsignadaA}_${animal.revisionAdministrativa}_${etapa.name}',
+                    ),
+                    animal: animal,
+                    perfil: widget.perfil,
+                    alActualizar: _actualizar,
+                    mostrarAccesoRevision: false,
+                    etapaTrabajo: etapa,
+                    alEjecutarEtapa: () => _ejecutarFlujo(etapa),
                   ),
-                  animal: animal,
-                  perfil: widget.perfil,
-                  alActualizar: _actualizar,
-                  mostrarAccesoRevision: false,
-                  etapaTrabajo: etapa,
-                  alEjecutarEtapa: () => _ejecutarFlujo(etapa),
-                ),
               ],
             ),
           ],
@@ -552,13 +600,32 @@ class _PantallaTrabajoRevisionAnimalEstado
   }
 
   Widget _progreso(EtapaTrabajoRevision etapa) {
-    final paso = switch (etapa) {
-      EtapaTrabajoRevision.decision => 2,
-      EtapaTrabajoRevision.recomendar ||
-      EtapaTrabajoRevision.identidadNoConfirmada => 1,
-      _ => 0,
-    };
-    const etiquetas = ['Verificación', 'Recomendación', 'Decisión'];
+    final integral =
+        widget.perfil.rolActivo == RolUsuario.personalAutorizado &&
+        etapa != EtapaTrabajoRevision.identidadNoConfirmada &&
+        etapa != EtapaTrabajoRevision.decision;
+    final paso = integral
+        ? switch (etapa) {
+            EtapaTrabajoRevision.evaluarVacunacion => 1,
+            EtapaTrabajoRevision.evaluarComportamiento => 2,
+            EtapaTrabajoRevision.recomendar => 3,
+            _ => 0,
+          }
+        : switch (etapa) {
+            EtapaTrabajoRevision.decision => 2,
+            EtapaTrabajoRevision.recomendar ||
+            EtapaTrabajoRevision.identidadNoConfirmada => 1,
+            _ => 0,
+          };
+    final etiquetas = integral
+        ? const [
+            'Verificación',
+            'Vacunas',
+            'Conducta',
+            'Recomendación',
+            'Decisión',
+          ]
+        : const ['Verificación', 'Recomendación', 'Decisión'];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -602,8 +669,7 @@ class _PantallaTrabajoRevisionAnimalEstado
         animal.revisionAsignadaAlUsuario(widget.perfil.idUsuario) &&
         verificacionActualTrabajo(animal, _verificacion) &&
         !ServicioRevisionAnimales.operacionEnCurso(animal.id) &&
-        etapaTrabajoRevision(animal, _verificacion) !=
-            EtapaTrabajoRevision.volverAVerificar;
+        _etapaActual(animal) != EtapaTrabajoRevision.volverAVerificar;
   }
 
   bool _puedeEjecutarEtapa(AnimalModelo animal, EtapaTrabajoRevision etapa) {
@@ -624,6 +690,11 @@ class _PantallaTrabajoRevisionAnimalEstado
       EtapaTrabajoRevision.verificar ||
       EtapaTrabajoRevision.volverAVerificar => animal.permiteVerificacionFisica,
       EtapaTrabajoRevision.corregir => animal.permiteEdicionDuranteRevision,
+      EtapaTrabajoRevision.evaluarVacunacion ||
+      EtapaTrabajoRevision.evaluarComportamiento =>
+        widget.perfil.rolActivo == RolUsuario.personalAutorizado &&
+            animal.permiteRecomendacion &&
+            verificacionActualTrabajo(animal, _verificacion),
       EtapaTrabajoRevision.recomendar ||
       EtapaTrabajoRevision.identidadNoConfirmada => animal.permiteRecomendacion,
       _ => false,
@@ -641,7 +712,7 @@ class _PantallaTrabajoRevisionAnimalEstado
       return;
     }
     if (repetir && !_puedeRepetirVerificacion) return;
-    _flujoEnCurso = true;
+    setState(() => _flujoEnCurso = true);
     try {
       var etapa = inicial;
       var repetirAhora = repetir;
@@ -653,8 +724,7 @@ class _PantallaTrabajoRevisionAnimalEstado
             ModalRoute.of(context)?.isCurrent != true) {
           break;
         }
-        if (!repetirAhora &&
-            etapaTrabajoRevision(animal, _verificacion) != etapa) {
+        if (!repetirAhora && _etapaActual(animal) != etapa) {
           break;
         }
         final observaciones =
@@ -691,6 +761,14 @@ class _PantallaTrabajoRevisionAnimalEstado
             ),
             instrucciones: instrucciones,
           ),
+          EtapaTrabajoRevision.evaluarVacunacion => PantallaEvaluarAnimal(
+            animal: animal,
+            tipo: TipoEvaluacionAnimal.vacunacion,
+          ),
+          EtapaTrabajoRevision.evaluarComportamiento => PantallaEvaluarAnimal(
+            animal: animal,
+            tipo: TipoEvaluacionAnimal.comportamiento,
+          ),
           EtapaTrabajoRevision.recomendar ||
           EtapaTrabajoRevision.identidadNoConfirmada =>
             PantallaRecomendacionAnimal(animal: animal, perfil: widget.perfil),
@@ -701,6 +779,7 @@ class _PantallaTrabajoRevisionAnimalEstado
           _ => null,
         };
         if (pantalla == null) break;
+        final idVerificacion = _idVerificacionVigente;
         final guardado = await Navigator.of(context)
             .push<bool>(MaterialPageRoute(builder: (_) => pantalla));
         if (!mounted) return;
@@ -714,9 +793,25 @@ class _PantallaTrabajoRevisionAnimalEstado
             _animal == null) {
           break;
         }
+        final actualizado = _animal!;
+        final mismoContexto =
+            actualizado.id == animal.id &&
+            actualizado.versionFicha == animal.versionFicha &&
+            actualizado.cicloRevision == animal.cicloRevision &&
+            actualizado.revisionAsignadaA == animal.revisionAsignadaA &&
+            actualizado.revisionAdministrativa ==
+                animal.revisionAdministrativa &&
+            _idVerificacionVigente == idVerificacion;
+        if (mismoContexto && _puedeEjecutarEtapa(actualizado, etapa)) {
+          if (etapa == EtapaTrabajoRevision.evaluarVacunacion) {
+            setState(() => _vacunacionCompletada = true);
+          } else if (etapa == EtapaTrabajoRevision.evaluarComportamiento) {
+            setState(() => _comportamientoCompletado = true);
+          }
+        }
         final siguiente = siguienteEtapaAutomatica(
           etapa,
-          etapaTrabajoRevision(_animal!, _verificacion),
+          _etapaActual(_animal!),
         );
         if (siguiente == null) break;
         // Una revisión puede cambiar de responsable mientras hay un formulario abierto.
@@ -725,7 +820,7 @@ class _PantallaTrabajoRevisionAnimalEstado
         repetirAhora = false;
       }
     } finally {
-      _flujoEnCurso = false;
+      if (mounted) setState(() => _flujoEnCurso = false);
     }
   }
 
@@ -825,8 +920,7 @@ class _PantallaTrabajoRevisionAnimalEstado
         } else {
           continuar =
               actual.versionFicha == animal.versionFicha + 1 &&
-              etapaTrabajoRevision(actual, _verificacion) ==
-                  EtapaTrabajoRevision.verificar;
+              _etapaActual(actual) == EtapaTrabajoRevision.verificar;
         }
       }
     } catch (error) {
