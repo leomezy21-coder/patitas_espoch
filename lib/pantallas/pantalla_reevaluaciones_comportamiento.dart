@@ -5,6 +5,7 @@ import '../modelos/perfil_usuario_modelo.dart';
 import '../servicios/servicio_animales.dart';
 import '../tema/tema_patitas.dart';
 import 'pantalla_ficha_animal.dart';
+import 'pantalla_evaluar_animal.dart';
 
 enum EstadoReevaluacion {
   pendiente('Pendiente', Color(0xFFFFDEB6), Color(0xFFF47520)),
@@ -76,7 +77,14 @@ class _PantallaReevaluacionesComportamientoState
   bool _cargando = false;
   String? _iniciandoReevaluacionId;
   String? _resolviendoReevaluacionId;
+  String? _evaluandoId;
   String? _error;
+
+  bool get _ocupado =>
+      _cargando ||
+      _iniciandoReevaluacionId != null ||
+      _resolviendoReevaluacionId != null ||
+      _evaluandoId != null;
   int _consulta = 0;
 
   bool get _tieneAcceso =>
@@ -195,7 +203,7 @@ class _PantallaReevaluacionesComportamientoState
   }
 
   Future<void> _confirmarInicioRevision(ResumenReevaluacion item) async {
-    if (!_puedeIniciar(item) || _iniciandoReevaluacionId != null || _cargando) {
+    if (!_puedeIniciar(item) || _ocupado) {
       return;
     }
 
@@ -226,15 +234,17 @@ class _PantallaReevaluacionesComportamientoState
   }
 
   Future<void> _iniciarRevision(ResumenReevaluacion item) async {
-    if (!_puedeIniciar(item) || _iniciandoReevaluacionId != null || _cargando) {
+    if (!_puedeIniciar(item) || _ocupado) {
       return;
     }
 
+    var iniciado = false;
     setState(() => _iniciandoReevaluacionId = item.id);
     try {
       await ServicioAnimales.proveedor.iniciarReevaluacionComportamiento(
         item.id,
       );
+      iniciado = true;
       if (!mounted) return;
       await _actualizar();
       if (!mounted) return;
@@ -252,13 +262,78 @@ class _PantallaReevaluacionesComportamientoState
     } finally {
       if (mounted) setState(() => _iniciandoReevaluacionId = null);
     }
+    if (!mounted || !iniciado || _error != null) return;
+    for (final registro in _registros) {
+      if (registro.id == item.id && _puedeResolverSinEvaluar(registro)) {
+        await _continuarReevaluacion(registro);
+        break;
+      }
+    }
+  }
+
+  Future<void> _continuarReevaluacion(ResumenReevaluacion item) async {
+    if (!_puedeResolverSinEvaluar(item) || _ocupado || item.idAnimal.isEmpty) {
+      return;
+    }
+    final opcion = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        scrollable: true,
+        title: Text('Reevaluación de ${item.nombreAnimal}'),
+        content: Text(
+          'Motivo: ${item.motivo}\\n\\n'
+          'Selecciona cómo continuar con la revisión.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo, 'justificar'),
+            child: const Text('Resolver con justificación'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogo, 'evaluar'),
+            child: const Text('Evaluar comportamiento'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || _ocupado || !_puedeResolverSinEvaluar(item)) return;
+    if (opcion == 'justificar') {
+      await _resolverSinNuevaEvaluacion(item);
+      return;
+    }
+    if (opcion != 'evaluar') return;
+    setState(() => _evaluandoId = item.id);
+    try {
+      final animal = await ServicioAnimales.proveedor.obtener(item.idAnimal);
+      if (!mounted) return;
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => PantallaEvaluarAnimal(
+            animal: animal,
+            tipo: TipoEvaluacionAnimal.comportamiento,
+            idReevaluacion: item.id,
+          ),
+        ),
+      );
+      if (mounted) await _actualizar();
+    } catch (error) {
+      if (!mounted) return;
+      await _actualizar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ServicioAnimales.mensajeError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _evaluandoId = null);
+    }
   }
 
   Future<void> _resolverSinNuevaEvaluacion(ResumenReevaluacion item) async {
-    if (!_puedeResolverSinEvaluar(item) ||
-        _resolviendoReevaluacionId != null ||
-        _iniciandoReevaluacionId != null ||
-        _cargando) {
+    if (!_puedeResolverSinEvaluar(item) || _ocupado) {
       return;
     }
 
@@ -266,7 +341,13 @@ class _PantallaReevaluacionesComportamientoState
       context: context,
       builder: (_) => const _DialogoJustificacionReevaluacion(),
     );
-    if (!mounted || justificacion == null || justificacion.isEmpty) return;
+    if (!mounted ||
+        justificacion == null ||
+        justificacion.isEmpty ||
+        _ocupado ||
+        !_puedeResolverSinEvaluar(item)) {
+      return;
+    }
 
     setState(() => _resolviendoReevaluacionId = item.id);
     try {
@@ -374,12 +455,7 @@ class _PantallaReevaluacionesComportamientoState
           if (_tieneAcceso && widget.cargarReevaluaciones != null)
             IconButton(
               tooltip: 'Actualizar reevaluaciones',
-              onPressed:
-                  _cargando ||
-                      _iniciandoReevaluacionId != null ||
-                      _resolviendoReevaluacionId != null
-                  ? null
-                  : _actualizar,
+              onPressed: _ocupado ? null : _actualizar,
               icon: const Icon(Icons.refresh_rounded),
             ),
         ],
@@ -396,10 +472,7 @@ class _PantallaReevaluacionesComportamientoState
             )
           : FondoListadoPatitas(
               child: RefreshIndicator(
-                onRefresh:
-                    widget.cargarReevaluaciones == null ||
-                        _iniciandoReevaluacionId != null ||
-                        _resolviendoReevaluacionId != null
+                onRefresh: widget.cargarReevaluaciones == null || _ocupado
                     ? () async {}
                     : _actualizar,
                 child: ListView(
@@ -653,9 +726,7 @@ class _PantallaReevaluacionesComportamientoState
           if (_puedeIniciar(item))
             OutlinedButton.icon(
               key: ValueKey('iniciar_reevaluacion_${item.id}'),
-              onPressed: _iniciandoReevaluacionId != null || _cargando
-                  ? null
-                  : () => _confirmarInicioRevision(item),
+              onPressed: _ocupado ? null : () => _confirmarInicioRevision(item),
               icon: _iniciandoReevaluacionId == item.id
                   ? const SizedBox(
                       width: 13,
@@ -688,12 +759,16 @@ class _PantallaReevaluacionesComportamientoState
               ),
             ),
           if (_puedeResolverSinEvaluar(item))
+            FilledButton.icon(
+              key: ValueKey('continuar_reevaluacion_${item.id}'),
+              onPressed: _ocupado ? null : () => _continuarReevaluacion(item),
+              icon: const Icon(Icons.play_arrow_rounded, size: 15),
+              label: const Text('Continuar reevaluación'),
+            ),
+          if (_puedeResolverSinEvaluar(item))
             OutlinedButton.icon(
               key: ValueKey('resolver_sin_evaluar_${item.id}'),
-              onPressed:
-                  _resolviendoReevaluacionId != null ||
-                      _iniciandoReevaluacionId != null ||
-                      _cargando
+              onPressed: _ocupado
                   ? null
                   : () => _resolverSinNuevaEvaluacion(item),
               icon: _resolviendoReevaluacionId == item.id
@@ -729,7 +804,9 @@ class _PantallaReevaluacionesComportamientoState
             ),
           BotonDetalleListadoPatitas(
             claveBoton: ValueKey('ver_detalle_reevaluacion_${item.id}'),
-            alPresionar: () => _abrirDetalle(item),
+            alPresionar: () {
+              if (!_ocupado) _abrirDetalle(item);
+            },
           ),
         ],
       ),
