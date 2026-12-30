@@ -3,6 +3,14 @@ import '../componentes/comparacion_edicion_animal.dart';
 import 'package:flutter/material.dart';
 
 import '../modelos/animal_modelo.dart';
+import '../tema/tema_patitas.dart';
+import '../componentes/componentes_listados_patitas.dart';
+import '../modelos/perfil_usuario_modelo.dart';
+import '../componentes/boton_exportar_informe.dart';
+import '../servicios/servicio_autenticacion.dart';
+import '../servicios/servicio_seguridad_informes.dart';
+import '../servicios/servicio_trazabilidad_fichas.dart';
+import '../servicios/constructor_informe_ficha.dart';
 import '../servicios/configuracion_entorno.dart';
 import '../servicios/servicio_revision_animales.dart';
 
@@ -106,6 +114,9 @@ class _PantallaHistorialFichaAnimalState
   String? _error;
   int _consulta = 0;
 
+  PerfilUsuarioModelo? _perfilExportacion;
+  int _consultaPermisos = 0;
+
   static const Map<String, String> _etiquetas = {
     'pendiente': 'Pendiente',
     'en_revision': 'En revisión',
@@ -147,6 +158,7 @@ class _PantallaHistorialFichaAnimalState
   void initState() {
     super.initState();
     _cargar();
+    _comprobarPermisosExportacion();
   }
 
   String _etiqueta(dynamic valor) {
@@ -314,54 +326,231 @@ class _PantallaHistorialFichaAnimalState
     _cargar();
   }
 
+  Future<void> _comprobarPermisosExportacion() async {
+    final consulta = ++_consultaPermisos;
+
+    if (_perfilExportacion != null) {
+      setState(() => _perfilExportacion = null);
+    }
+
+    if (widget.animal.esDemostracion) return;
+
+    final usuario = ServicioAutenticacion.usuarioActual;
+
+    if (usuario == null || !ServicioAutenticacion.tieneSesionActiva) {
+      return;
+    }
+
+    try {
+      final perfil = await ServicioSeguridadInformes.verificarAcceso(
+        idUsuarioEsperado: usuario.id,
+      ).timeout(const Duration(seconds: 20));
+
+      if (!mounted || consulta != _consultaPermisos) {
+        return;
+      }
+
+      setState(() => _perfilExportacion = perfil);
+    } catch (_) {
+      if (!mounted || consulta != _consultaPermisos) {
+        return;
+      }
+
+      setState(() => _perfilExportacion = null);
+    }
+  }
+
+  Future<void> _actualizarHistorialCompleto() async {
+    await Future.wait<void>([
+      _cargar(forzar: true),
+      _comprobarPermisosExportacion(),
+    ]);
+  }
+
+  Widget _botonExportacion(PerfilUsuarioModelo perfil) {
+    return SizedBox(
+      width: double.infinity,
+      child: BotonExportarInforme(
+        perfil: perfil,
+        habilitado: !_cargando && _error == null,
+        nombreArchivo: 'Patitas_Ficha_${widget.animal.id}',
+        obtenerInforme: () async {
+          final datos = await ServicioTrazabilidadFichas.obtenerDatos(
+            idAnimal: widget.animal.id,
+            idUsuarioEsperado: perfil.idUsuario,
+          );
+
+          await ServicioSeguridadInformes.verificarAcceso(
+            idUsuarioEsperado: perfil.idUsuario,
+          );
+
+          return ConstructorInformeFicha.construir(datos);
+        },
+      ),
+    );
+  }
+
+  Widget _indicadorHistorial(String etiqueta, String valor, IconData icono) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorCremaCampo,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: EstiloListadoPatitas.borde),
+      ),
+      child: Column(
+        children: [
+          Icon(icono, size: 19, color: TemaPatitas.colorVerdeEsmeralda),
+          const SizedBox(height: 5),
+          Text(
+            etiqueta,
+            style: const TextStyle(
+              fontSize: 11,
+              color: TemaPatitas.colorTextoSecundario,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            valor,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: TemaPatitas.colorMarronOscuro,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _encabezado() {
     final animal = widget.animal;
 
-    return Card(
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: TemaPatitas.colorSuperficie,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: EstiloListadoPatitas.borde),
+        boxShadow: const [
+          BoxShadow(
+            color: TemaPatitas.colorSombraCalida,
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: TemaPatitas.colorVerdeSalviaClaro,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.pets_rounded,
+                  size: 30,
+                  color: TemaPatitas.colorVerdeEsmeralda,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'TRAZABILIDAD ANIMAL',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 1,
+                        fontWeight: FontWeight.w700,
+                        color: TemaPatitas.colorMarronMedio,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      animal.nombre,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(
+                            color: TemaPatitas.colorMarronOscuro,
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${animal.especie}${animal.raza.trim().isEmpty ? "" : " · ${animal.raza}"}',
+                      style: const TextStyle(
+                        color: TemaPatitas.colorTextoSecundario,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.history, color: Color(0xFF2E7D32)),
-                SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    'Trazabilidad de la ficha',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  child: _indicadorHistorial(
+                    'Estado',
+                    animal.etiquetaRevision,
+                    Icons.fact_check_outlined,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _indicadorHistorial(
+                    'Ciclo',
+                    animal.cicloRevision.toString(),
+                    Icons.loop_rounded,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _indicadorHistorial(
+                    'Versi\u00f3n',
+                    animal.versionFicha.toString(),
+                    Icons.layers_outlined,
                   ),
                 ),
               ],
             ),
+          ),
+          if (!animal.esDemostracion &&
+              ServicioSeguridadInformes.puedeExportar(_perfilExportacion)) ...[
             const SizedBox(height: 14),
-            Text(
-              animal.nombre,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${animal.especie} · '
-              '${animal.etiquetaRevision}',
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Chip(label: Text('Ciclo ${animal.cicloRevision}')),
-                Chip(label: Text('Versión ${animal.versionFicha}')),
-                const Chip(
-                  avatar: Icon(Icons.lock_outline, size: 16),
-                  label: Text('Solo lectura'),
-                ),
-              ],
-            ),
+            _botonExportacion(_perfilExportacion!),
           ],
-        ),
+          const SizedBox(height: 12),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.lock_outline,
+                size: 14,
+                color: TemaPatitas.colorGrisCampo,
+              ),
+              SizedBox(width: 6),
+              Text(
+                'Solo lectura',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: TemaPatitas.colorGrisCampo,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -371,12 +560,38 @@ class _PantallaHistorialFichaAnimalState
       scrollDirection: Axis.horizontal,
       child: Row(
         children: SeccionHistorialFicha.values.map((seccion) {
+          final seleccionada = _seccion == seccion;
+
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
-              avatar: Icon(seccion.icono, size: 18, color: seccion.color),
+              showCheckmark: false,
+              avatar: Icon(
+                seccion.icono,
+                size: 18,
+                color: seleccionada
+                    ? Colors.white
+                    : TemaPatitas.colorMarronMedio,
+              ),
               label: Text(seccion.titulo),
-              selected: _seccion == seccion,
+              selected: seleccionada,
+              selectedColor: TemaPatitas.colorVerdeEsmeralda,
+              backgroundColor: TemaPatitas.colorCremaCampo,
+              labelStyle: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: seleccionada
+                    ? Colors.white
+                    : TemaPatitas.colorMarronMedio,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              side: BorderSide(
+                color: seleccionada
+                    ? TemaPatitas.colorVerdeEsmeralda
+                    : TemaPatitas.colorBordeCampo,
+              ),
               onSelected: (_) => _seleccionar(seccion),
             ),
           );
@@ -461,7 +676,7 @@ class _PantallaHistorialFichaAnimalState
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
-              color: Colors.black54,
+              color: TemaPatitas.colorTextoSecundario,
             ),
           ),
           const SizedBox(height: 4),
@@ -604,7 +819,7 @@ class _PantallaHistorialFichaAnimalState
         padding: EdgeInsets.only(top: 12),
         child: Text(
           'El detalle de los cambios no está disponible.',
-          style: TextStyle(color: Colors.black54),
+          style: TextStyle(color: TemaPatitas.colorTextoSecundario),
         ),
       );
     }
@@ -665,10 +880,10 @@ class _PantallaHistorialFichaAnimalState
 
     return Card(
       elevation: 0,
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: color.withValues(alpha: 0.22)),
+        side: const BorderSide(color: EstiloListadoPatitas.borde),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -701,7 +916,7 @@ class _PantallaHistorialFichaAnimalState
                         _formatearFecha(_fechaRegistro(registro)),
                         style: const TextStyle(
                           fontSize: 12,
-                          color: Colors.black54,
+                          color: TemaPatitas.colorTextoSecundario,
                         ),
                       ),
                     ],
@@ -846,12 +1061,50 @@ class _PantallaHistorialFichaAnimalState
             '${registros.length} '
             '${registros.length == 1 ? 'registro' : 'registros'}',
             style: const TextStyle(
-              color: Colors.black54,
+              color: TemaPatitas.colorTextoSecundario,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
-        ...registros.map(_tarjetaRegistro),
+        ...List.generate(registros.length, (indice) {
+          final registro = registros[indice];
+          final color = _colorRegistro(registro);
+
+          return Stack(
+            children: [
+              if (indice < registros.length - 1)
+                Positioned(
+                  left: 7,
+                  top: 24,
+                  bottom: 0,
+                  child: Container(
+                    width: 2,
+                    color: TemaPatitas.colorVerdeSalviaClaro,
+                  ),
+                ),
+              Positioned(
+                left: 2,
+                top: 20,
+                child: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: TemaPatitas.colorSuperficie,
+                      width: 2,
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 22),
+                child: _tarjetaRegistro(registro),
+              ),
+            ],
+          );
+        }),
       ],
     );
   }
@@ -859,35 +1112,39 @@ class _PantallaHistorialFichaAnimalState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8F5),
+      backgroundColor: TemaPatitas.colorCremaFondo,
       appBar: AppBar(
+        backgroundColor: TemaPatitas.colorCremaFondo,
+        foregroundColor: TemaPatitas.colorMarronOscuro,
         title: const Text('Historial de la ficha'),
         actions: [
           IconButton(
             tooltip: 'Actualizar historial',
-            onPressed: _cargando ? null : () => _cargar(forzar: true),
+            onPressed: _cargando ? null : _actualizarHistorialCompleto,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => _cargar(forzar: true),
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 950),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _encabezado(),
-                    const SizedBox(height: 20),
-                    _selectorSecciones(),
-                    const SizedBox(height: 20),
-                    _contenidoHistorial(),
-                  ],
+        child: FondoListadoPatitas(
+          child: RefreshIndicator(
+            onRefresh: _actualizarHistorialCompleto,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 950),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _encabezado(),
+                      const SizedBox(height: 16),
+                      _selectorSecciones(),
+                      const SizedBox(height: 14),
+                      _contenidoHistorial(),
+                    ],
+                  ),
                 ),
               ),
             ),
