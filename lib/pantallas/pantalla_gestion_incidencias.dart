@@ -11,6 +11,9 @@ import '../tema/tema_patitas.dart';
 import 'pantalla_registro_incidencia.dart';
 import '../servicios/servicio_perfil_usuario.dart';
 import '../componentes/tarjeta_avistamiento_incidencia.dart';
+import '../componentes/boton_exportar_informe.dart';
+import '../servicios/servicio_trazabilidad.dart';
+import '../servicios/servicio_seguridad_informes.dart';
 
 /// Pantalla de consulta, seguimiento y gestión de estados de incidencias (RF-16).
 /// - Usuario general: consulta únicamente sus incidencias reportadas y su historial.
@@ -1840,6 +1843,24 @@ class _HojaDetalleIncidenciaEstado extends State<_HojaDetalleIncidencia> {
                 ),
                 const SizedBox(height: 8),
               ],
+
+              if (ServicioSeguridadInformes.puedeExportar(widget.perfil)) ...[
+                BotonExportarInforme(
+                  perfil: widget.perfil,
+                  habilitado:
+                      !_cargandoDetalle &&
+                      !_cambiandoEstado &&
+                      _errorDetalle == null,
+                  nombreArchivo: 'Patitas_Incidencia_${i.id}',
+                  obtenerInforme: () =>
+                      ServicioTrazabilidad.obtenerInformeIncidencia(
+                        idIncidencia: i.id,
+                        idUsuarioEsperado: widget.perfil.idUsuario,
+                      ),
+                ),
+                const SizedBox(height: 8),
+              ],
+
               OutlinedButton.icon(
                 key: const ValueKey('detalle_incidencia_cerrar'),
                 onPressed: () => Navigator.of(context).pop(),
